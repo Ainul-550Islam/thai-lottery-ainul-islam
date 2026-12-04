@@ -79,6 +79,9 @@ final class GloL6TransactionalPurchaseService
         string $idempotencyKey,
         ?string $expectedUnitPrice = null,
     ): array {
+        // Master switch, licence and runtime control: see RealMoneyGate::assertAdmitted().
+        app(\App\Services\Compliance\RealMoneyGate::class)->assertAdmitted('bet');
+
         $normalizedNumber = $this->normalizeTicketNumber($ticketNumber);
         $normalizedSeries = $this->normalizeSeries($series);
         $cleanKey = $this->normalizeIdempotencyKey($idempotencyKey);
@@ -259,6 +262,9 @@ final class GloL6TransactionalPurchaseService
         string $reservationReference,
         string $idempotencyKey,
     ): array {
+        // Master switch, licence and runtime control: see RealMoneyGate::assertAdmitted().
+        app(\App\Services\Compliance\RealMoneyGate::class)->assertAdmitted('bet');
+
         $cleanKey = $this->normalizeIdempotencyKey($idempotencyKey);
         $cleanRef = trim($reservationReference);
 
@@ -512,6 +518,9 @@ final class GloL6TransactionalPurchaseService
         string $idempotencyKey,
         ?string $expectedUnitPrice = null,
     ): array {
+        // Master switch, licence and runtime control: see RealMoneyGate::assertAdmitted().
+        app(\App\Services\Compliance\RealMoneyGate::class)->assertAdmitted('bet');
+
         $cleanKey = $this->normalizeIdempotencyKey($idempotencyKey);
         $reserveKey = 'imm-resv:'.$cleanKey;
         $confirmKey = 'imm-conf:'.$cleanKey;

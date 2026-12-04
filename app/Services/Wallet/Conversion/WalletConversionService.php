@@ -63,6 +63,9 @@ final class WalletConversionService implements WalletConversionServiceContract
 
     public function convert(ConversionRequestData $request): ConversionResultData
     {
+        // Master switch, licence and runtime control: see RealMoneyGate::assertAdmitted().
+        app(\App\Services\Compliance\RealMoneyGate::class)->assertAdmitted('conversion');
+
         $this->assertIdempotencyKey($request->idempotencyKey);
         $key = self::storedKey((string) $request->idempotencyKey);
 

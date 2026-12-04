@@ -53,6 +53,15 @@ final class MoneyEntryPointCoverageTest extends TestCase
         'app/Services/Payment/PaymentIntentService.php' => 'assertOpen(',
         'app/Services/Payment/DepositCheckoutService.php' => "assertOpen('deposit')",
         'app/Services/Payment/TrueMoneyWalletService.php' => "assertOpen('deposit')",
+        // Closed by RealMoneyGate::assertAdmitted(): refuses where enforcement applies (production, or a rehearsal
+        // with REAL_MONEY_ENFORCEMENT=enforce), does nothing elsewhere.
+        'app/Services/Wallet/Conversion/WalletConversionService.php' => "assertAdmitted('conversion')",
+        'app/Services/Transfer/BalanceTransferService.php' => "assertAdmitted('transfer')",
+        'app/Services/Lottery/GloL6TransactionalPurchaseService.php' => "assertAdmitted('bet')",
+        'app/Services/Finance/PayoutApprovalService.php' => "assertAdmitted('payout')",
+        'app/Services/Finance/ApprovedWalletPayoutService.php' => "assertAdmitted('payout')",
+        'app/Services/Agent/AgentCommissionPayoutService.php' => "assertAdmitted('payout')",
+        'app/Services/Betting/BetPermutationService.php' => "assertAdmitted('bet')",
     ];
 
     /**
@@ -68,30 +77,28 @@ final class MoneyEntryPointCoverageTest extends TestCase
     /**
      * AUDIT FINDING: financial mutation paths with no gate consultation.
      *
-     * Each of these was verified by reading the file, not by inference. They are
-     * listed with the reason they are exposed, because "uncovered" on its own
-     * does not tell an engineer whether the fix belongs in the service, in the
-     * route middleware, or in the caller.
+     * Empty since RealMoneyGate::assertAdmitted() was added and called from the seven paths that used to be
+     * listed here (see COVERED). The ratchet stays: a new entry belongs here only with the reason it is exposed,
+     * and test_the_audited_gap_list_is_still_accurate fails the moment a listed path starts consulting a gate.
      *
      * @var array<string, string>
      */
-    private const GAPS = [
-        'app/Services/Wallet/Conversion/WalletConversionService.php'
-            => 'converts between wallet balances and posts ledger entries; reached from four controllers, and no route-level licence check stands between them and the ledger',
-        'app/Services/Transfer/BalanceTransferService.php'
-            => 'moves balance between users and posts ledger entries; its controller is not a guarded route',
-        'app/Services/Lottery/GloL6TransactionalPurchaseService.php'
-            => 'takes a wallet reservation for an L6 ticket; the authoritative engine beside it is gated, this transactional API path is not',
+    private const GAPS = [];
+
+    /**
+     * Services that were audited as money paths and are not: they price, they do not move.
+     *
+     * MarketPayoutService was listed under GAPS with the reason "releases prize money on settlement". Reading
+     * the file shows otherwise: it multiplies a stake by the authoritative configured multiplier and returns a
+     * calculation. The settlement services that credit winners call it for the amount and then post the credit
+     * themselves; the credit is what a gate has to guard, and the bets that produce it were already gated.
+     * test_pricing_only_services_move_no_money keeps this classification honest.
+     *
+     * @var array<string, string>
+     */
+    private const PRICING_ONLY = [
         'app/Services/Betting/MarketPayoutService.php'
-            => 'releases prize money on settlement; called from the draw settlement services with no gate consultation',
-        'app/Services/Finance/PayoutApprovalService.php'
-            => 'approves a payout for release; PayoutApprovalGuard checks ownership and evidence but not the master switch',
-        'app/Services/Finance/ApprovedWalletPayoutService.php'
-            => 'pays an approved payout into a wallet; reaches WalletService, which is not a gate',
-        'app/Services/Agent/AgentCommissionPayoutService.php'
-            => 'settles agent commission; reached from four agent settlement services with no gate consultation',
-        'app/Services/Betting/BetPermutationService.php'
-            => 'reached from BulkBetController; guarded_routes claims api.bulk-bet.store covers it, but no route has that name and the registered bulk routes carry no licence middleware, so the service itself would have to refuse a direct call and does not',
+            => 'prices a market selection (stake x configured multiplier); posts no ledger entry and touches no wallet',
     ];
 
     /**
@@ -193,7 +200,7 @@ final class MoneyEntryPointCoverageTest extends TestCase
         // The audited universe is the three lists above. A service that mutates
         // money and appears in none of them has not been looked at by anybody,
         // which is the failure mode this whole audit exists to prevent.
-        $audited = array_keys(self::COVERED + self::COVERED_BY_DELEGATION + self::GAPS);
+        $audited = array_keys(self::COVERED + self::COVERED_BY_DELEGATION + self::GAPS + self::PRICING_ONLY);
 
         $suspects = [
             'app/Services/Finance/DepositService.php',
@@ -215,6 +222,34 @@ final class MoneyEntryPointCoverageTest extends TestCase
         }
 
         self::assertNotEmpty($audited);
+    }
+
+    public function test_pricing_only_services_move_no_money(): void
+    {
+        foreach (self::PRICING_ONLY as $path => $reason) {
+            $source = $this->source($path);
+
+            foreach (['WalletService', 'DoubleEntryLedgerService', 'LedgerService', 'DB::transaction', '->increment(', '->decrement('] as $moneyMover) {
+                self::assertStringNotContainsString(
+                    $moneyMover,
+                    $source,
+                    $path.' now touches '.$moneyMover.', so it is no longer pricing-only ('.$reason.'). Move it to COVERED and give it a gate.',
+                );
+            }
+        }
+    }
+
+    public function test_the_gate_asks_for_the_licence_and_the_runtime_control_after_the_switch(): void
+    {
+        $gate = $this->source('app/Services/Compliance/RealMoneyGate.php');
+
+        self::assertStringContainsString('RealMoneyEnforcement', $gate, 'The gate stopped consulting the licence and the runtime control.');
+        self::assertStringContainsString('function assertAdmitted(', $gate, 'The gate lost the entry point the internal money paths call.');
+
+        $enforcement = $this->source('app/Services/Compliance/RealMoneyEnforcement.php');
+
+        self::assertStringContainsString('assertLicensed(', $enforcement, 'Enforcement stopped checking the licence.');
+        self::assertStringContainsString('MoneyShutdownControlService', $enforcement, 'Enforcement stopped checking the runtime control.');
     }
 
     // =====================================================================

@@ -1686,10 +1686,15 @@ final class RealMoneyTechnicalReadinessService
      *
      * ALWAYS FALSE IN THIS PHASE, and that is the requirement rather than an
      * unfinished edge: technical readiness and legal authorisation are separate
-     * concerns, and activation is an independently controlled mechanism this
-     * phase deliberately does not provide. Nothing in configuration, in the
-     * database or in the environment can make this answer true, so a readiness
-     * PASS cannot activate real-money operations.
+     * concerns. Where enforcement does not apply (any environment but production,
+     * unless REAL_MONEY_ENFORCEMENT=enforce) activation is an independently
+     * controlled mechanism this phase deliberately does not provide: nothing in
+     * configuration, in the database or in the environment can make this answer
+     * true, so a readiness PASS cannot activate real-money operations.
+     *
+     * Where enforcement applies the money paths themselves refuse unless the
+     * licence is valid and the runtime control is open, so the answer is true
+     * exactly when every listed blocker is cleared - and the licence is listed.
      *
      * The refusal is published as an ordered list of reasons rather than a bare
      * `false`, because "no" without "why" is what makes an operator go looking
@@ -1747,17 +1752,33 @@ final class RealMoneyTechnicalReadinessService
                 : 'the runtime money operation control could not be read, so it is treated as closed';
         }
 
+        $enforcement = app(RealMoneyEnforcement::class);
+
+        // Where enforcement applies the licence is checked by the money paths
+        // themselves, so the report must name it: otherwise "ready" would be
+        // published for a deployment whose deposits are refused.
+        if ($enforcement->enforcing()) {
+            $licence = $enforcement->licenceBlocker();
+
+            if ($licence !== null) {
+                $blockers[] = $licence;
+            }
+        }
+
         if (! $technicallyReady) {
             $blockers[] = 'technical readiness has '.$blockingCount.' blocking '
                 .($blockingCount === 1 ? 'failure' : 'failures');
         }
 
-        // Unconditional by design. This is the line that keeps a technical
-        // readiness PASS from ever becoming an activation: there is no
-        // configuration key, table row or environment value that removes it in
-        // this phase.
-        $blockers[] = 'live activation is separately controlled and deliberately unavailable in this phase: '
-            .'a technical readiness PASS never opens live money operations';
+        // Unconditional wherever enforcement does not apply. This is the line
+        // that keeps a technical readiness PASS from becoming an activation on
+        // a box that is not enforcing the licence and the runtime control. Where
+        // enforcement applies it would be untrue - the money paths ask for the
+        // licence and the control themselves - so it is not published there.
+        if (! $enforcement->enforcing()) {
+            $blockers[] = 'live activation is separately controlled and deliberately unavailable in this phase: '
+                .'a technical readiness PASS never opens live money operations';
+        }
 
         return $blockers;
     }

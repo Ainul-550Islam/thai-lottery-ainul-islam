@@ -206,4 +206,28 @@ return [
         ],
     ],
 
+    /*
+    |--------------------------------------------------------------------------
+    | Enforcement of the licence and of the runtime control
+    |--------------------------------------------------------------------------
+    | The master switch above has always been enforced. The licence
+    | (`license.*`) and the audited runtime control (`money:control`) were only
+    | declared. RealMoneyEnforcement now asks for them from inside the money
+    | paths themselves (RealMoneyGate).
+    |
+    |   production      ALWAYS enforced. No variable can turn it off.
+    |   anywhere else   enforced only when REAL_MONEY_ENFORCEMENT=enforce, so a
+    |                   staging box can rehearse production behaviour. Any other
+    |                   value, including a typo, means `report`: nothing refuses.
+    |
+    | Enforced means: no valid licence for APP_COUNTRY, or a closed runtime
+    | control, and the operation is refused with real_money_not_licensed or
+    | real_money_control_closed before any balance is read.
+    |
+    | The licence check proves the fields are present, unexpired and cover this
+    | country. It cannot prove the licence is genuine: only the operator can.
+    */
+    'enforcement' => [
+        'mode' => env('REAL_MONEY_ENFORCEMENT', 'report'),
+    ],
 ];

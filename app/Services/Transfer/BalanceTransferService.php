@@ -160,6 +160,9 @@ final class BalanceTransferService
         array $requestContext = [],
         ?Currency $currency = null,
     ): TransferOutcome {
+        // Master switch, licence and runtime control: see RealMoneyGate::assertAdmitted().
+        app(\App\Services\Compliance\RealMoneyGate::class)->assertAdmitted('transfer');
+
         $this->assertLaneEnabled($direction);
         $this->assertUserEligible($user);
 

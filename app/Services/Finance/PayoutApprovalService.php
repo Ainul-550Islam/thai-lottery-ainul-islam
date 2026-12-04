@@ -190,6 +190,9 @@ class PayoutApprovalService
 
     public function decide(Payout $payout, PayoutApprovalData $data): array
     {
+        // Master switch, licence and runtime control: see RealMoneyGate::assertAdmitted().
+        app(\App\Services\Compliance\RealMoneyGate::class)->assertAdmitted('payout');
+
         return DB::transaction(function () use ($payout, $data): array {
             $locked = Payout::query()->lockForUpdate()->find((int) $payout->getKey());
             if (! $locked instanceof Payout) {
@@ -284,6 +287,9 @@ class PayoutApprovalService
 
     public function complete(Payout $payout, ?int $executorUserId = null): array
     {
+        // Master switch, licence and runtime control: see RealMoneyGate::assertAdmitted().
+        app(\App\Services\Compliance\RealMoneyGate::class)->assertAdmitted('payout');
+
         return DB::transaction(function () use ($payout, $executorUserId): array {
             $locked = Payout::query()->lockForUpdate()->find((int) $payout->getKey());
             if (! $locked instanceof Payout) {

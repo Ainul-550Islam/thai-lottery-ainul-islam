@@ -71,6 +71,9 @@ class BetPermutationService
      */
     public function purchase(PermutationRequestData $data): array
     {
+        // Master switch, licence and runtime control: see RealMoneyGate::assertAdmitted().
+        app(\App\Services\Compliance\RealMoneyGate::class)->assertAdmitted('bet');
+
         $result = $this->preview($data);
 
         return $this->bulk->purchase(

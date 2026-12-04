@@ -333,6 +333,20 @@ return [
             'merchant_number' => env('BKASH_MERCHANT_NUMBER'),
             'base_url' => env('BKASH_BASE_URL'),
             'sandbox' => StrictBoolean::orDefault(env('BKASH_SANDBOX'), true),
+            // bKash's tokenized checkout posts no signed callback: the customer's browser returns and the MERCHANT must Execute
+            // and Query the payment. The settlement poll (payments:bkash-settle, run on demand; deliberately not scheduled) does that from the
+            // server and proves every fact against bKash's own answers. It acts only in API mode, only for bKash checkouts this
+            // application created, and credits only through the same webhook pipeline every other deposit uses.
+            'settlement_poll' => [
+                'enabled' => StrictBoolean::orDefault(env('BKASH_SETTLEMENT_POLL_ENABLED'), true),
+                'max_age_minutes' => (int) env('BKASH_SETTLEMENT_POLL_MAX_AGE_MINUTES', 45),
+                'batch' => (int) env('BKASH_SETTLEMENT_POLL_BATCH', 50),
+            ],
+            // Your attestation that the bKash contract was exercised end to end in bKash's own sandbox: a customer approved a
+            // payment, the poll settled it, the deposit was credited exactly once and a replay credited nothing. Strictly the
+            // boolean true; meaningless without the poll. Until then the readiness report keeps listing
+            // bkash_callback_authentication_unverified. Never set it on the strength of unit tests alone.
+            'contract_verified' => StrictBoolean::orClosed(env('BKASH_CONTRACT_VERIFIED')),
             'webhook_secret' => env('BKASH_APP_SECRET'),
             'signature_header' => 'X-Bkash-Signature',
             'currency' => 'BDT',

@@ -20,6 +20,9 @@ final class ApprovedWalletPayoutService
 {
     public function execute(int $payoutId): array
     {
+        // Master switch, licence and runtime control: see RealMoneyGate::assertAdmitted().
+        app(\App\Services\Compliance\RealMoneyGate::class)->assertAdmitted('payout');
+
         if (strtoupper((string) config('finance.prize_payout.safety_mode', 'DISABLED')) !== 'LIVE') {
             app(PayoutBatchMembershipService::class)->refuse();
         }

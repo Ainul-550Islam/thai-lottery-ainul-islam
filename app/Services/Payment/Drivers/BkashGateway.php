@@ -319,6 +319,82 @@ class BkashGateway extends AbstractPaymentGateway
         );
     }
 
+    /**
+     * Whether the settlement poll has anything to do for this gateway: enabled, and in API mode. The manual rail has no
+     * provider checkout to settle - staff verify the TrxID instead.
+     */
+    public function settlementPollApplies(): bool
+    {
+        return $this->config->get('payment.gateways.bkash.enabled') === true && ! $this->isManualMode();
+    }
+
+    /**
+     * The payload for a deposit whose customer has been through bKash, proved ONLY by bKash's own answers.
+     *
+     * bKash's tokenized checkout does not post a signed callback: it returns the customer's browser and expects the
+     * merchant to Execute and Query the payment. The browser return pages here are presentation only and callback
+     * ingress stays closed, so this is the step that was missing. It names the original checkout from OUR records
+     * (never from a request), runs the same preflight and execute-and-query routine the callback path uses - which
+     * re-proves invoice, amount, currency and paymentID against bKash's status response and executes only when bKash
+     * itself reports the customer has verified - and returns the payload a verified callback would have produced.
+     * Whoever calls it must push the payload through PaymentWebhookService::processWebhookPayload(): its binding
+     * service re-checks the original checkout under lock before any wallet is credited.
+     *
+     * @throws FinancialException bkash_payment_verification_failed with a reason:
+     *                            original_checkout_not_found | original_checkout_mismatch | invalid_callback_identity |
+     *                            credentials_unavailable | provider_query_unavailable (the customer has not finished, or
+     *                            bKash could not be reached: try again later) | provider_facts_mismatch;
+     *                            or bkash_settlement_original_unproven when the deposit is not an original API checkout
+     */
+    public function verifiedPayloadFor(string $invoice): WebhookPayload
+    {
+        $paymentId = $this->originalPaymentId($invoice);
+        $expectedAmount = $this->preflightOriginalCheckout($paymentId, $invoice);
+        $verified = $this->executeAndQueryPayment($paymentId, $invoice, $expectedAmount);
+        $trxId = (string) $verified['trxID'];
+        $status = strtoupper((string) ($verified['transactionStatus'] ?? $verified['status'] ?? ''));
+        $currencyRaw = $verified['currency'] ?? null;
+
+        $eventType = match ($status) {
+            'COMPLETED', 'SUCCESS', 'SUCCESSFUL' => WebhookEventType::DepositSuccess,
+            default => WebhookEventType::Unknown,
+        };
+
+        return new WebhookPayload(
+            gateway: $this->name(),
+            eventId: FinancialProviderReferenceAliasService::bkashEventId($paymentId, $trxId),
+            eventType: $eventType,
+            providerReference: $paymentId,
+            internalReference: $invoice,
+            amount: $verified['amount'],
+            currency: is_string($currencyRaw) ? Currency::tryFrom(strtoupper($currencyRaw)) : null,
+            isSuccess: $eventType->isSuccess(),
+            failureReason: null,
+            rawData: $verified,
+            metadata: ['paymentID' => $paymentId, 'trxID' => $trxId, 'source' => 'provider_query'],
+        );
+    }
+
+    /** The paymentID of the original checkout, read from OUR records for this invoice - never from a request. */
+    private function originalPaymentId(string $invoice): string
+    {
+        $checkout = app(DepositCheckoutService::class);
+        $checkout->assertTopLevel();
+        if (strlen($invoice) > 255 || trim($invoice) !== $invoice || preg_match('/[\x00-\x1f\x7f]/', $invoice)) {
+            throw FinancialException::withCode('bkash_payment_verification_failed', trans('payment_ops.errors.bkash_payment_verification_failed'), ['reason' => 'invalid_callback_identity']);
+        }
+
+        return DB::transaction(function () use ($checkout, $invoice): string {
+            $candidate = Deposit::query()->where('reference_number', $invoice)->first();
+            if (! $candidate) {
+                throw FinancialException::withCode('bkash_payment_verification_failed', trans('payment_ops.errors.bkash_payment_verification_failed'), ['reason' => 'original_checkout_not_found']);
+            }
+            [, , , , $originalReference] = $checkout->lockedBkashSettlement($candidate);
+
+            return (string) $originalReference;
+        });
+    }
+
     /** Prove the original local obligation before any credential-bearing request. */
     private function preflightOriginalCheckout(string $paymentId, string $invoice): string
     {

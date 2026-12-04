@@ -13,6 +13,7 @@ use App\Exceptions\FinancialException;
 use App\Models\Deposit;
 use App\Models\Payment;
 use App\Models\User;
+use App\Services\Compliance\RealMoneyEnforcement;
 use App\Services\Finance\DepositApprovalService;
 use App\Services\Finance\DepositCompletionService;
 use App\Services\Finance\WalletLockService;
@@ -53,7 +54,13 @@ final class ManualWalletDepositSettlementService
      * @throws AuthorizationException
      * @throws FinancialException
      */
-    public function settle(Deposit $route, ?User $actor, string $verifiedTrxId): array
+    public function settle(
+        Deposit $route,
+        ?User $actor,
+        string $verifiedTrxId,
+        ?string $receivedAmount = null,
+        ?string $verifiedSenderNumber = null,
+    ): array
     {
         $staff = $this->authorize($actor);
 
@@ -62,7 +69,7 @@ final class ManualWalletDepositSettlementService
             throw FinancialException::withCode('manual_settlement_trx_invalid', 'Enter the TrxID exactly as shown in the merchant app.');
         }
 
-        return DB::transaction(function () use ($route, $staff, $trx): array {
+        return DB::transaction(function () use ($route, $staff, $trx, $receivedAmount, $verifiedSenderNumber): array {
             // Lock order matches the canonical services: wallet first, then the deposit.
             app(WalletLockService::class)->lock((int) $route->wallet_id);
             $row = Deposit::query()->whereKey($route->getKey())->lockForUpdate()->first();
@@ -94,6 +101,16 @@ final class ManualWalletDepositSettlementService
                 throw FinancialException::withCode('manual_settlement_trx_mismatch', 'The TrxID you verified does not match the one the player submitted. Nothing was credited.');
             }
 
+            // What staff read in the merchant app: the amount that actually arrived and who sent it. Mandatory where real
+            // money is enforced; a value that is given must always match. See ManualMerchantFactsVerifier.
+            $facts = app(ManualMerchantFactsVerifier::class)->assertMatches(
+                (string) $row->amount,
+                (string) $proof->sender_number,
+                $receivedAmount,
+                $verifiedSenderNumber,
+                app(RealMoneyEnforcement::class)->enforcing(),
+            );
+
             $payments = Payment::query()
                 ->where('payable_type', Deposit::class)
                 ->where('payable_id', $row->id)
@@ -117,7 +134,13 @@ final class ManualWalletDepositSettlementService
             $payment->status = PaymentStatus::Captured;
             $payment->captured_at = now();
             $metadata = is_array($payment->metadata) ? $payment->metadata : [];
-            $metadata[self::MARKER] = ['trx_id' => $trx, 'actor_id' => (int) $staff->id, 'at' => now()->toIso8601String()];
+            $metadata[self::MARKER] = [
+                'trx_id' => $trx,
+                'received_amount' => $facts['received_amount'],
+                'sender_number' => $facts['sender_number'],
+                'actor_id' => (int) $staff->id,
+                'at' => now()->toIso8601String(),
+            ];
             $payment->metadata = $metadata;
             $payment->save();
 
@@ -126,7 +149,12 @@ final class ManualWalletDepositSettlementService
                 'provider_reference' => (string) $row->provider_reference,
                 'actor_user_id' => (int) $staff->id,
                 'description' => 'Manual '.$row->method->value.' deposit credited after TrxID verification',
-                'metadata' => ['manual_wallet_trx_id' => $trx, 'settled_by' => (int) $staff->id],
+                'metadata' => [
+                    'manual_wallet_trx_id' => $trx,
+                    'manual_wallet_received_amount' => $facts['received_amount'],
+                    'manual_wallet_sender_number' => $facts['sender_number'],
+                    'settled_by' => (int) $staff->id,
+                ],
             ]);
 
             return [

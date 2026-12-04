@@ -110,7 +110,11 @@ final class ManualWalletDepositProofService
         });
     }
 
-    private function normaliseNumber(string $value): ?string
+    /**
+     * The one definition of a Bangladeshi mobile number (01XXXXXXXXX). The settlement check uses the same function, so
+     * the number staff read in the merchant app and the number the player typed are compared in the same form.
+     */
+    public static function canonicalSender(string $value): ?string
     {
         $digits = preg_replace('/[\s\-]/', '', trim($value)) ?? '';
         if (str_starts_with($digits, '+880')) {
@@ -120,6 +124,11 @@ final class ManualWalletDepositProofService
         }
 
         return preg_match('/\A01[3-9][0-9]{8}\z/D', $digits) === 1 ? $digits : null;
+    }
+
+    private function normaliseNumber(string $value): ?string
+    {
+        return self::canonicalSender($value);
     }
 
     private function normaliseTrxId(string $value): ?string

@@ -31,9 +31,10 @@ use Illuminate\Support\Facades\DB;
  * reconciliation evidence may call the completion service. A typed reference is not proof.
  *
  * The one wallet-crediting action kept here is settleManualWallet for the manual bKash/Nagad
- * rail: the operator types the TrxID read in the merchant app and
- * ManualWalletDepositSettlementService credits only if it equals the TrxID the player
- * submitted on file (plus a proven checkout record). The generic free-text `complete`
+ * rail: the operator types the sender number, the amount received and the TrxID, all read in
+ * the merchant app, and ManualWalletDepositSettlementService credits only if the TrxID and the
+ * sender equal what the player submitted on file, the amount equals the deposit, and a checkout
+ * record can be proven (ManualMerchantFactsVerifier). The generic free-text `complete`
  * action stays removed.
  *
  * Visibility is asked of the relevant approval and provider services, so
@@ -155,20 +156,31 @@ final class DepositDecisionActions
                 'color' => 'primary',
                 'confirm' => true,
                 'heading' => 'Verify the TrxID in the merchant app, then credit the wallet',
-                'description' => 'Open the bKash/Nagad merchant app, find the payment from the sender number shown here, and confirm the amount and the TrxID. Typing that TrxID credits the wallet and cannot be undone from this panel.',
+                'description' => 'Open the bKash/Nagad merchant app and find the payment from the sender number shown here. Type the sender number, the amount and the TrxID exactly as the merchant app shows them. The wallet is credited only if all three match the deposit and the player\'s claim; it cannot be undone from this panel.',
                 'submitLabel' => 'Credit the wallet',
                 'form' => [
                     Forms\Components\Placeholder::make('claim')
-                        ->label('What the player submitted')
+                        ->label('Find this payment in the merchant app')
                         ->content(static function (Deposit $record): string {
                             $proof = DB::table(ManualWalletDepositProofService::TABLE)->where('deposit_id', $record->id)->first();
 
+                            // Only what staff need to FIND the payment. The amount and the TrxID are typed from the merchant app,
+                            // not copied from this screen: a value copied from here proves nothing.
                             return $proof === null
                                 ? 'No proof submitted yet.'
-                                : sprintf('%s %s — sender %s — TrxID %s', (string) $record->amount, $record->currency->value, $proof->sender_number, $proof->trx_id);
+                                : sprintf('Deposit %s — the player says the payment came from %s.', $record->reference_number, $proof->sender_number);
                         }),
+                    Forms\Components\TextInput::make('sender_number')
+                        ->label('Sender number shown in the merchant app')
+                        ->required()
+                        ->maxLength(20),
+                    Forms\Components\TextInput::make('received_amount')
+                        ->label('Amount received (BDT) shown in the merchant app')
+                        ->required()
+                        ->maxLength(20)
+                        ->helperText('If it differs from the deposit by even one paisa, nothing is credited.'),
                     Forms\Components\TextInput::make('trx_id')
-                        ->label('TrxID you verified in the merchant app')
+                        ->label('TrxID shown in the merchant app')
                         ->required()
                         ->maxLength(32),
                 ],
@@ -177,7 +189,13 @@ final class DepositDecisionActions
                 'action' => static function (Deposit $record, array $data): void {
                     abort_unless(AdminAccess::canAccessPanel(AdminAccess::operator()), 403);
                     OperatorActionFactory::run(
-                        static fn () => app(ManualWalletDepositSettlementService::class)->settle($record, AdminAccess::operator(), (string) $data['trx_id']),
+                        static fn () => app(ManualWalletDepositSettlementService::class)->settle(
+                            $record,
+                            AdminAccess::operator(),
+                            (string) $data['trx_id'],
+                            (string) ($data['received_amount'] ?? ''),
+                            (string) ($data['sender_number'] ?? ''),
+                        ),
                         $record->reference_number.' credited after TrxID verification.',
                     );
                 },

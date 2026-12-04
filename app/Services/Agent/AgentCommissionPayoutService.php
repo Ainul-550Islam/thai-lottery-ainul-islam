@@ -29,6 +29,9 @@ final class AgentCommissionPayoutService
     /** One transaction and one currency; never add amounts denominated in different currencies. */
     public function settle(?int $drawId = null, ?int $agentId = null, ?int $reviewerId = null): CommissionSettlementResult
     {
+        // Master switch, licence and runtime control: see RealMoneyGate::assertAdmitted().
+        app(\App\Services\Compliance\RealMoneyGate::class)->assertAdmitted('payout');
+
         Money::assertExactArithmeticIsAvailable();
         if (($drawId === null) === ($agentId === null)) {
             $this->proof->refuse();

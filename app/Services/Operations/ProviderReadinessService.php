@@ -302,7 +302,7 @@ final class ProviderReadinessService
         if ($status === GatewayIntegrationStatus::Unsupported) {
             $issues[] = 'gateway_unsupported';
         }
-        if (in_array($gateway, ['bkash', 'nagad'], true) && ! $manualWallet) {
+        if (in_array($gateway, ['bkash', 'nagad'], true) && ! $manualWallet && ! $this->contractAttested($gateway)) {
             // A legacy local HMAC convention is not an authenticated merchant
             // provider contract. Credentials alone cannot establish readiness.
             // (The manual rail accepts no callback at all, so it has no such gap.)
@@ -431,5 +431,18 @@ final class ProviderReadinessService
         }
 
         return true;
+    }
+
+    /**
+     * The operator's attestation that the provider contract was exercised end to end in the provider's own sandbox.
+     * Only bKash has anything to attest: its settlement poll proves a payment by bKash's own answers instead of trusting a
+     * callback. Strictly the boolean true, and meaningless unless the poll is on; every other value leaves the finding in
+     * place, so a typo can never clear it.
+     */
+    private function contractAttested(string $gateway): bool
+    {
+        return $gateway === 'bkash'
+            && config('payment.gateways.bkash.contract_verified') === true
+            && config('payment.gateways.bkash.settlement_poll.enabled') === true;
     }
 }
