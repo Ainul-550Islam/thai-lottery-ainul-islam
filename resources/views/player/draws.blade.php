@@ -5,6 +5,9 @@
 @section('meta_robots', 'noindex,nofollow')
 
 @section('content')
+@if (isset($state) || isset($drawsPage))
+    @include('player.draws-gold')
+@else
 <div class="space-y-6">
     <!-- Page Header -->
     <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
@@ -88,4 +91,5 @@
         </div>
     @endif
 </div>
+@endif
 @endsection

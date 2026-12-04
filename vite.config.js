@@ -5,7 +5,9 @@ export default defineConfig({
     plugins: [
         laravel({
             input: [
-                'resources/css/app.css', 'resources/css/gold-dashboard.css',
+                'resources/css/draws-gold.css',
+                'resources/js/draws-gold.js',
+                'resources/css/app.css', 'resources/css/gold-dashboard.css', 'resources/css/gold-theme.css',
                 'resources/css/thailotto-theme.css',
                 'resources/css/lottery.css',
                 'resources/css/home.css',
@@ -43,6 +45,8 @@ export default defineConfig({
                 'resources/css/pages/rewards.css',
         'resources/js/app.js',
         'resources/js/gold-dashboard.js',
+        'resources/js/chat/widget.js',
+        'resources/js/layout/mobile-menu.js',
         // Page modules the app entry reaches (statically, or as a code-split
         // chunk). They are inputs as well, so `npm run build` always produces a
         // file for them even if a future refactor drops the import.

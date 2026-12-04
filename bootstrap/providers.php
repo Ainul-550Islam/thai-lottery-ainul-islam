@@ -37,4 +37,5 @@ return [
     LotteryGamesServiceProvider::class,
     // Batch 3: FX display driver + the player-experience bindings.
     PlayerExperienceServiceProvider::class,
+    App\Providers\DrawsResultsServiceProvider::class,
 ];
