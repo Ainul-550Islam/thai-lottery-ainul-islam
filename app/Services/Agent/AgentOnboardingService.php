@@ -48,7 +48,9 @@ class AgentOnboardingService
                 );
             }
 
-            if (Agent::query()->where('user_id', $data->userId)->exists()) {
+            // withTrashed(): a soft-deleted row still owns unique(user_id), and
+            // one account keeps one agent history (termination included).
+            if (Agent::withTrashed()->where('user_id', $data->userId)->exists()) {
                 throw FinancialException::withCode(
                     'agent_already_exists',
                     sprintf('User %d is already an agent.', $data->userId),
@@ -94,7 +96,7 @@ class AgentOnboardingService
                 ? strtoupper(trim($data->customAgentCode))
                 : $this->generateUniqueAgentCode();
 
-            if (Agent::query()->where('agent_code', $agentCode)->exists()) {
+            if (Agent::withTrashed()->where('agent_code', $agentCode)->exists()) {
                 throw FinancialException::withCode(
                     'agent_code_already_exists',
                     sprintf('Agent code [%s] is already taken.', $agentCode),
@@ -156,6 +158,8 @@ class AgentOnboardingService
     public function approve(Agent $agent, ?int $approverUserId = null): Agent
     {
         return DB::transaction(function () use ($agent, $approverUserId): Agent {
+            $this->lockAndRefuseTerminated($agent);
+
             $agent->status = AgentStatus::Active;
             $agent->approved_at = Carbon::now();
             $metadata = is_array($agent->metadata) ? $agent->metadata : [];
@@ -181,6 +185,8 @@ class AgentOnboardingService
     public function suspend(Agent $agent, string $reason, ?int $actorUserId = null): Agent
     {
         return DB::transaction(function () use ($agent, $reason, $actorUserId): Agent {
+            $this->lockAndRefuseTerminated($agent);
+
             $agent->status = AgentStatus::Suspended;
             $agent->suspended_at = Carbon::now();
             $agent->suspension_reason = $reason;
@@ -191,7 +197,13 @@ class AgentOnboardingService
 
             // Cascade suspension to child agents if configured
             if ((bool) $this->config->get('agent.hierarchy.cascade_suspension_to_children', true)) {
-                $children = Agent::query()->where('parent_agent_id', $agent->id)->get();
+                // A terminated child is skipped: turning it into Suspended would
+                // let activate() bring it back.
+                $children = Agent::query()
+                    ->where('parent_agent_id', $agent->id)
+                    ->where('status', '!=', AgentStatus::Terminated->value)
+                    ->lockForUpdate()
+                    ->get();
                 foreach ($children as $child) {
                     $child->status = AgentStatus::Suspended;
                     $child->suspended_at = Carbon::now();
@@ -245,6 +257,8 @@ class AgentOnboardingService
     public function activate(Agent $agent): Agent
     {
         return DB::transaction(function () use ($agent): Agent {
+            $this->lockAndRefuseTerminated($agent);
+
             $agent->status = AgentStatus::Active;
             $agent->suspended_at = null;
             $agent->suspension_reason = null;
@@ -252,6 +266,30 @@ class AgentOnboardingService
 
             return $agent;
         });
+    }
+
+    /**
+     * Lock the stored row, reload the caller's model from it, and refuse a
+     * terminated agent. The status is read from the database, not from the
+     * passed model, which may have been loaded before the termination.
+     *
+     * Must be called inside a transaction.
+     *
+     * @throws FinancialException
+     */
+    private function lockAndRefuseTerminated(Agent $agent): void
+    {
+        $current = Agent::withTrashed()->lockForUpdate()->findOrFail($agent->getKey());
+
+        $agent->setRawAttributes($current->getAttributes(), true);
+
+        if ($agent->status === AgentStatus::Terminated) {
+            throw FinancialException::withCode(
+                'agent_terminated',
+                sprintf('Agent %s is terminated; termination is permanent.', $agent->agent_code),
+                ['agent_id' => (int) $agent->getKey()],
+            );
+        }
     }
 
     /**

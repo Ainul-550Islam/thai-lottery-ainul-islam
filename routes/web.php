@@ -1389,15 +1389,17 @@ Route::middleware(['auth', 'auth.session'])->group(function (): void {
 |--------------------------------------------------------------------------
 */
 Route::prefix('agent')->name('agent.')->middleware(['auth', 'auth.session'])->group(function (): void {
-    Route::get('/', [AgentPortalController::class, 'dashboard'])->name('dashboard');
-    Route::get('/dashboard', [AgentPortalController::class, 'dashboard'])->name('dashboard.index');
-    Route::get('/commissions', [AgentPortalController::class, 'commissions'])->name('commissions');
-    Route::get('/settlements', [AgentPortalController::class, 'settlements'])->name('settlements');
-    Route::get('/statement', [AgentPortalController::class, 'statement'])->name('statement');
-    Route::get('/referrals', [AgentPortalController::class, 'referrals'])->name('referrals');
-    Route::get('/referrals/{reference}', [AgentPortalController::class, 'referralDetail'])
-        ->where('reference', '[a-f0-9]{64}')
-        ->name('referrals.show');
+    Route::middleware('agent.active')->group(function (): void {
+        Route::get('/', [AgentPortalController::class, 'dashboard'])->name('dashboard');
+        Route::get('/dashboard', [AgentPortalController::class, 'dashboard'])->name('dashboard.index');
+        Route::get('/commissions', [AgentPortalController::class, 'commissions'])->name('commissions');
+        Route::get('/settlements', [AgentPortalController::class, 'settlements'])->name('settlements');
+        Route::get('/statement', [AgentPortalController::class, 'statement'])->name('statement');
+        Route::get('/referrals', [AgentPortalController::class, 'referrals'])->name('referrals');
+        Route::get('/referrals/{reference}', [AgentPortalController::class, 'referralDetail'])
+            ->where('reference', '[a-f0-9]{64}')
+            ->name('referrals.show');
+    });
 });
 
 /*

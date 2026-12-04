@@ -8,6 +8,7 @@ use App\Http\Middleware\BotDetectionMiddleware;
 use App\Http\Middleware\ConfiguredIpAccessMiddleware;
 use App\Http\Middleware\CorrelationIdMiddleware;
 use App\Http\Middleware\FraudRiskGateMiddleware;
+use App\Http\Middleware\EnsureActiveAgent;
 use App\Http\Middleware\EnsureAdult;
 use App\Http\Middleware\EnsureDrawIsOpen;
 use App\Http\Middleware\EnsureUserIsActive;
@@ -261,6 +262,7 @@ return Application::configure(basePath: dirname(__DIR__))
         $middleware->alias([
             'active' => EnsureUserIsActive::class,
             'adult' => EnsureAdult::class,
+            'agent.active' => EnsureActiveAgent::class,
             'legal.current' => RequireCurrentLegalConsent::class,
             // Opt-in observation only until CAPTCHA/enforcement integration is complete.
             'bot' => BotDetectionMiddleware::class,
