@@ -85,7 +85,12 @@ class WithdrawalKycGateService
         // parser, including for malformed or absent configuration.
         $threshold = app(\App\Services\Compliance\WithdrawalKycGateService::class)->threshold();
 
-        return bccomp(bcadd((string) $withdrawal->amount, '0.00', 2), $threshold, 2) >= 0;
+        if (bccomp(bcadd((string) $withdrawal->amount, '0.00', 2), $threshold, 2) >= 0) {
+            return true;
+        }
+
+        // The member's earlier withdrawals count too: the threshold cannot be split into small requests.
+        return app(\App\Services\Compliance\WithdrawalKycCumulativeGate::class)->isMandatoryForWithdrawal($withdrawal);
     }
 
     /**
@@ -298,6 +303,12 @@ class WithdrawalKycGateService
             return ['verdict' => 'missing', 'anchor' => null, 'detention' => false];
         }
 
+        // gate() owns its transaction and refuses to run inside another one. markProcessing() runs inside the
+        // disbursement transaction, so there the same decision is answered read-only (nothing is written).
+        if (DB::transactionLevel() > 0) {
+            return app(WithdrawalKycReadOnlyVerdict::class)->evaluate($withdrawal);
+        }
+
         try {
             return $this->gate($withdrawal);
         } catch (WithdrawalKycException) {
@@ -329,6 +340,8 @@ class WithdrawalKycGateService
         $verifiedDoc = KycDocument::query()
             ->where('user_id', $userId)
             ->whereNotNull('verified_at')
+            // Identity evidence only: a verified proof of address or selfie does not open money-out.
+            ->whereIn('document_type', \App\Services\Compliance\KycIdentityEvidence::types())
             ->orderByDesc('verified_at')
             ->orderByDesc('id')
             ->first();

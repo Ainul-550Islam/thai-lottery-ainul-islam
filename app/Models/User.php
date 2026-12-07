@@ -349,19 +349,27 @@ class User extends Authenticatable implements FilamentUser, MustVerifyEmailContr
             return KycStatus::Unverified;
         }
 
+        // Only a PRIMARY identity document (national ID, passport, driving licence) can make an account "verified".
+        // A verified proof of address or selfie is supporting evidence, never identity.
+        $isIdentity = static fn (KycDocument $document): bool => \App\Services\Compliance\KycIdentityEvidence::isIdentity($document->document_type);
+
         $verified = $documents->contains(
-            static fn (KycDocument $document): bool => $document->status === KycStatus::Verified,
+            static fn (KycDocument $document): bool => $document->status === KycStatus::Verified && $isIdentity($document),
         );
 
         if ($verified) {
             return KycStatus::Verified;
         }
 
+        // No verified identity document: report the latest identity document (else the latest document), never "verified".
+        $identity = $documents->filter($isIdentity);
+        $pool = $identity->isNotEmpty() ? $identity : $documents;
+
         /** @var KycDocument|null $latest */
-        $latest = $documents->sortByDesc(static fn (KycDocument $document): int => (int) $document->id)->first();
+        $latest = $pool->sortByDesc(static fn (KycDocument $document): int => (int) $document->id)->first();
 
         if ($latest !== null && $latest->status instanceof KycStatus) {
-            return $latest->status;
+            return $latest->status === KycStatus::Verified ? KycStatus::Unverified : $latest->status;
         }
 
         return KycStatus::Unverified;

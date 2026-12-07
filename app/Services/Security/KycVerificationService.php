@@ -148,7 +148,8 @@ final class KycVerificationService
         $document->save();
 
         if ($document->user && Schema::hasColumn('users', 'kyc_status')) {
-            $document->user->kyc_status = $newStatus;
+            // identity-only verdict: a proof of address or selfie decision must not set the account's status
+            $document->user->kyc_status = $document->user->kycStatus();
             $document->user->save();
         }
 

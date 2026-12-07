@@ -113,6 +113,10 @@ final class WithdrawalService
         }
 
         return $this->withinTransaction(function () use ($wallet, $amount, $fee, $netAmount, $method, $normalisedKey, $options, $initialHoldRequired, $rgUser): Withdrawal {
+            // The member's user row (WithdrawalRequestWithHoldService has normally taken it already): one member's requests are
+            // checked one after the other, so the daily limit and the cumulative KYC total cannot be raced.
+            app(WithdrawalVelocityGuard::class)->lockMember((int) $wallet->user_id);
+
             $lockedWallet = $this->locks->lock((int) $wallet->getKey());
 
             $this->assertWalletAllowsWithdrawal($lockedWallet, $amount->currency());
@@ -134,6 +138,11 @@ final class WithdrawalService
             // above may cross the switch; every fresh intent is refused.
             app(RealMoneyGate::class)->assertOpen('withdrawal');
             app(StripeRefundWithdrawalGuard::class)->assertAllowed($lockedWallet);
+
+            // Fresh intents only (the replay above has already returned): daily request limit + KYC over the member's total.
+            if ($rgUser instanceof User) {
+                app(WithdrawalVelocityGuard::class)->assertAllowed($rgUser, $amount);
+            }
 
             // Read-only sufficiency check. No hold is taken here.
             $available = $this->holds->availableAmount($lockedWallet);

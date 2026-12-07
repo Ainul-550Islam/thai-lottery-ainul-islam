@@ -27,6 +27,10 @@ final class WithdrawalRequestWithHoldService
     {
         return DB::transaction(function () use ($wallet, $amount, $method, $idempotencyKey, $options): Withdrawal {
             // Lock before the canonical pre-policy reads can establish an old RR snapshot.
+            // The member's user row before the wallet row (the order CashbackClaimService uses), so one member's requests
+            // are checked one after the other and no user<->wallet lock cycle exists.
+            app(WithdrawalVelocityGuard::class)->lockMember((int) $wallet->user_id);
+
             $wallet = app(WalletLockService::class)->lock((int) $wallet->id);
             $existing = $idempotencyKey === null ? null : $this->withdrawals->findByIdempotencyKey($idempotencyKey);
             $possibleReplay = $existing instanceof Withdrawal && (int) $existing->wallet_id === (int) $wallet->id;
