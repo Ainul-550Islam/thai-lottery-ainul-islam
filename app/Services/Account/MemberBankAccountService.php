@@ -481,6 +481,7 @@ final class MemberBankAccountService
         $document = KycDocument::query()
             ->where('user_id', $member->getKey())
             ->where('status', KycStatus::Verified->value)
+            ->whereIn('document_type', \App\Services\Compliance\KycIdentityEvidence::types())
             ->orderByDesc('verified_at')
             ->orderByDesc('id')
             ->first();

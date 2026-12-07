@@ -136,6 +136,7 @@ final class ConversionMemberEligibility
             // query. Keep any-live-verified-document semantics, ignore soft-deleted
             // evidence, and never let an expired/malformed expiry grant identity.
             $rows = $this->read(DB::table('kyc_documents')->where('user_id', $userId)->whereNull('deleted_at')
+                ->whereIn('document_type', \App\Services\Compliance\KycIdentityEvidence::types())
                 ->where('id', '>', $after)->orderBy('id')->limit(self::PAGE_SIZE), $current)
                 ->get(['id', 'status', 'expires_at']);
             foreach ($rows as $row) {

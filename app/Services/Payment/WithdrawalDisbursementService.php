@@ -183,6 +183,18 @@ class WithdrawalDisbursementService
             );
         }
 
+        // cliff-edge KYC check at top level: the gate commits its own detention (verdict + audit), which it can only do
+        // outside a transaction. Phase 1 below then repeats the decision read-only inside markProcessing().
+        $kycPre = $withdrawal->fresh() ?? $withdrawal;
+
+        if ($kycPre->status === WithdrawalStatus::Approved) {
+            $kycGate = app(\App\Services\Withdrawal\WithdrawalKycGateService::class);
+
+            if ($kycGate->requiresGate($kycPre) && $kycGate->recheck((int) $kycPre->getKey())['detention'] === true) {
+                throw WithdrawalException::notCompletable((int) $kycPre->getKey(), WithdrawalStatus::KycRequired);
+            }
+        }
+
         // -------------------------------------------------------------
         // PHASE 1: DB Transaction - State Preparation & Mark Processing
         // -------------------------------------------------------------

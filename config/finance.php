@@ -189,6 +189,9 @@ return [
         // 'execution' mapping, so display and execution can never drift:
         // the SAME env var drives both. Changing it changes live economics.
         'fee_percentage' => (string) env('FINANCE_DEPOSIT_FEE_PERCENTAGE', '0.00'),
+        // Most a member WITHOUT a verified identity document may deposit in a rolling 24 hours (THB). Default = the old tier-0 daily-deposit figure
+        // (the unused tier service this package removes). '0' switches the rule off. Enforced by Services/Finance/DepositKycGuard.
+        'kyc_unverified_daily_limit' => (string) env('FINANCE_DEPOSIT_KYC_UNVERIFIED_DAILY_LIMIT', '5000.00'),
     ],
 
     /*
@@ -210,7 +213,9 @@ return [
         // live economics — it is never set merely to match a public schedule.
         'fee_percentage' => (string) env('FINANCE_WITHDRAWAL_FEE_PERCENTAGE', '0.00'),
         'require_manual_approval' => true,
-        'daily_request_limit' => 3,
+        // Withdrawal requests a member may make in a rolling 24 hours (rejected / failed / cancelled ones do not count).
+        // 0 = no limit. Enforced in WithdrawalService::request() by WithdrawalVelocityGuard.
+        'daily_request_limit' => (int) env('FINANCE_WITHDRAWAL_DAILY_REQUEST_LIMIT', 3),
 
         /*
         |------------------------------------------------------------------|
@@ -224,6 +229,10 @@ return [
         */
         'kyc_gate_enabled' => (bool) env('FINANCE_WITHDRAWAL_KYC_GATE_ENABLED', true),
         'kyc_gate_threshold' => (string) env('FINANCE_WITHDRAWAL_KYC_GATE_THRESHOLD', '5000.00'),
+        // The threshold also applies to the member's TOTAL withdrawals (earlier requests + this one) inside the window,
+        // so it cannot be split into small requests. Window in days: 0 = the member's whole history.
+        'kyc_gate_cumulative_enabled' => (bool) env('FINANCE_WITHDRAWAL_KYC_GATE_CUMULATIVE', true),
+        'kyc_gate_window_days' => (int) env('FINANCE_WITHDRAWAL_KYC_GATE_WINDOW_DAYS', 30),
     ],
 
     /*

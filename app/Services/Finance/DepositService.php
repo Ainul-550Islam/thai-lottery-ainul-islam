@@ -199,6 +199,12 @@ final class DepositService
             app(DepositAdmission::class)->assertAllowed($lockedWallet, $amount->toString());
             app(SelfExclusionReleaseGate::class)->assertMayPlay((int) $lockedWallet->user_id);
 
+            // Unverified members: a daily deposit ceiling (the platform's own tier-0 figure). Not for the settlement of a voucher
+            // the provider has already consumed - refusing that would strand money already taken.
+            if ($confirmedVoucherUserId === null) {
+                app(DepositKycGuard::class)->assertAllowed($lockedWallet, $amount);
+            }
+
             // Provider-account identity is owned by the server, not by
             // customer-supplied metadata.
             $options['metadata'] = isset($options['metadata']) && is_array($options['metadata'])

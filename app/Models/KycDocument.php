@@ -36,6 +36,9 @@ use Illuminate\Support\Carbon;
  * @property string|null $document_fingerprint
  * @property string|null $issuer_country
  * @property array<string, mixed>|null $metadata
+ * @property string|null $slot
+ * @property string|null $side
+ * @property string|null $pair_id
  *
  * @use HasFactory<\Database\Factories\KycDocumentFactory>
  */
@@ -63,6 +66,10 @@ class KycDocument extends Model
         'verification_reference',
         'expires_at',
         'submitted_at',
+        // KYC & Verification Center: where the document sits (migration 2026_12_05_000100).
+        'slot',
+        'side',
+        'pair_id',
     ];
 
     protected static function booted(): void

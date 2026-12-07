@@ -1491,3 +1491,6 @@ Route::match(['get', 'post'], '/{legacyPath}', [LegacyRedirectController::class,
 
 
 
+
+// KYC & Verification Center (member pages /kyc/*, verification.verify)
+require __DIR__.'/kyc_center.php';
