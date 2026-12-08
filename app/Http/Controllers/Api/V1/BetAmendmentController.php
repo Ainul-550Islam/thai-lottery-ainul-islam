@@ -44,7 +44,7 @@ class BetAmendmentController
         } catch (BetDomainException $e) {
             return ApiResponse::error($e->errorCode() ?? 'bet_amendment_refused', $e->getMessage(), 422);
         } catch (BetPurchaseException $e) {
-            return ApiResponse::error($e->getErrorCode(), $e->getMessage(), 422);
+            return ApiResponse::error($e->codeKey(), $e->getMessage(), 422);
         }
 
         return ApiResponse::success(

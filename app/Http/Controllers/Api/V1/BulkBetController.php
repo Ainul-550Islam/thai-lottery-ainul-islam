@@ -42,7 +42,7 @@ class BulkBetController
         try {
             $quote = $this->bulk->quote((int) $validated['draw_id'], $this->selections($validated['items']));
         } catch (BetPurchaseException $e) {
-            return ApiResponse::error($e->getErrorCode(), $e->getMessage(), 422);
+            return ApiResponse::error($e->codeKey(), $e->getMessage(), 422);
         }
 
         return ApiResponse::success($quote->toArray(), 'Slip quoted.');
@@ -66,7 +66,7 @@ class BulkBetController
                 (string) $validated['client_key'],
             );
         } catch (BetPurchaseException $e) {
-            return ApiResponse::error($e->getErrorCode(), $e->getMessage(), 422);
+            return ApiResponse::error($e->codeKey(), $e->getMessage(), 422);
         }
 
         return ApiResponse::success(
@@ -89,7 +89,7 @@ class BulkBetController
                 $request->validated(),
             ));
         } catch (BetPurchaseException $e) {
-            return ApiResponse::error($e->getErrorCode(), $e->getMessage(), 422);
+            return ApiResponse::error($e->codeKey(), $e->getMessage(), 422);
         } catch (BetDomainException $e) {
             return ApiResponse::error($e->codeKey(), $e->getMessage(), 422);
         }
@@ -111,7 +111,7 @@ class BulkBetController
                 $request->validated(),
             ));
         } catch (BetPurchaseException $e) {
-            return ApiResponse::error($e->getErrorCode(), $e->getMessage(), 422);
+            return ApiResponse::error($e->codeKey(), $e->getMessage(), 422);
         } catch (BetDomainException $e) {
             return ApiResponse::error($e->codeKey(), $e->getMessage(), 422);
         }

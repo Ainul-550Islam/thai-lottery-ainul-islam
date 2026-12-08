@@ -96,7 +96,7 @@ class ExpireConversionQuotesCommand extends Command
     private function staleCount(): int
     {
         return (int) \App\Models\WalletConversionQuote::query()
-            ->where('status', '=', \App\Enums\WalletConversionStatus::Quoted->value)
+            ->where('status', '=', \App\Enums\WalletConversionQuoteStatus::Open->value)
             ->where('expires_at', '<=', now())
             ->count();
     }
@@ -104,7 +104,7 @@ class ExpireConversionQuotesCommand extends Command
     private function openCount(): int
     {
         return (int) \App\Models\WalletConversionQuote::query()
-            ->where('status', '=', \App\Enums\WalletConversionStatus::Quoted->value)
+            ->where('status', '=', \App\Enums\WalletConversionQuoteStatus::Open->value)
             ->count();
     }
 }

@@ -188,8 +188,12 @@ class DrawLifecycleException extends RuntimeException
      *
      * @param  array<string, scalar|null>  $context
      */
-    public static function duplicatePublication(int $drawId, string $detectedBy, array $context = []): self
-    {
+    public static function duplicatePublication(
+        int $drawId,
+        string $detectedBy,
+        array $context = [],
+        ?Throwable $previous = null,
+    ): self {
         return new self(
             sprintf(
                 'Draw %d already has a published official result; a second publication is refused. '
@@ -202,6 +206,7 @@ class DrawLifecycleException extends RuntimeException
                 'draw_id' => $drawId,
                 'detected_by' => $detectedBy,
             ],
+            $previous,
         );
     }
 

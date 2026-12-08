@@ -93,7 +93,7 @@ final class ComplianceCaseException extends Exception
     public static function holdActive(string $caseKey, array $context = []): self
     {
         return new self(
-            sprintf('Compliance case refused: an unreleased compliance hold keeps this file open', []),
+            sprintf('Compliance case refused: an unreleased compliance hold keeps this file open'),
             self::CODE_HOLD_ACTIVE,
             $context + ['case_key_prefix' => substr($caseKey, 0, 16)],
         );

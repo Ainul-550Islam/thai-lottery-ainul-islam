@@ -141,9 +141,13 @@ final class PrivacyRequestException extends RuntimeException
         );
     }
 
-    public static function exportNotReady(): self
+    public static function exportNotReady(string $reference = ''): self
     {
-        return new self(self::CODE_EXPORT_NOT_READY, 'No ready personal-data export exists for this request.');
+        return new self(
+            self::CODE_EXPORT_NOT_READY,
+            'No ready personal-data export exists for this request.',
+            $reference === '' ? [] : ['reference' => $reference],
+        );
     }
 
     public static function exportExpired(): self
@@ -156,9 +160,13 @@ final class PrivacyRequestException extends RuntimeException
         return new self(self::CODE_EXPORT_LIMIT, 'The personal-data export has reached its download limit.');
     }
 
-    public static function exportFileMissing(): self
+    public static function exportFileMissing(string $path = ''): self
     {
-        return new self(self::CODE_EXPORT_MISSING, 'The personal-data export file is no longer on the configured disk.');
+        return new self(
+            self::CODE_EXPORT_MISSING,
+            'The personal-data export file is no longer on the configured disk.',
+            $path === '' ? [] : ['path' => $path],
+        );
     }
 
     public static function tokenInvalid(): self

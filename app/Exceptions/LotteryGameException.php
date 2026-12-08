@@ -282,4 +282,35 @@ final class LotteryGameException extends RuntimeException
             $context + ['reason' => $reason],
         );
     }
+
+    /**
+     * A result payload for $gameCode failed validation; $reason says how.
+     */
+    public static function payloadInvalid(string $gameCode, string $reason): self
+    {
+        return self::invalidResultPayload($reason, ['game_code' => $gameCode]);
+    }
+
+    /**
+     * The fixture result provider was asked for digits in production.
+     */
+    public static function fixtureRefusedInProduction(string $gameCode): self
+    {
+        return self::fixtureRefused(
+            sprintf('The fixture result provider is refused in production (game "%s").', $gameCode),
+            ['game_code' => $gameCode],
+        );
+    }
+
+    /**
+     * The game declares no usable official result source.
+     */
+    public static function resultSourceUnconfigured(string $gameCode): self
+    {
+        return self::notConfigured(
+            $gameCode,
+            ['result_source'],
+            sprintf('Game "%s" has no official result source configured.', $gameCode),
+        );
+    }
 }

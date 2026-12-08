@@ -5,10 +5,15 @@ declare(strict_types=1);
 namespace App\Services\Wallet\Conversion;
 
 use App\Models\WalletConversion;
+use App\Repositories\Wallet\WalletConversionAuditRepository;
 use Illuminate\Support\Carbon;
 
 final class ConversionHistoryService
 {
+    public function __construct(
+        private readonly WalletConversionAuditRepository $audits,
+    ) {}
+
     /** @return list<array{event: string, status_from: string|null, status_to: string|null, error_code: string|null, recorded_at: string}> */
     public function auditTimeline(string $reference, int $userId): array
     {
@@ -42,5 +47,19 @@ final class ConversionHistoryService
             ];
         }
         return $timeline;
+    }
+
+    /**
+     * Refusals recorded in the last $days days, by their stable error code.
+     *
+     * What `conversions:status` reads: a spike in one code is the earliest sign of
+     * a broken integration, so it is its own read rather than a filter over the
+     * timeline.
+     *
+     * @return array<string, int>
+     */
+    public function refusalCounts(int $days = 7): array
+    {
+        return $this->audits->refusalCountsSince(Carbon::now()->subDays(max(1, $days)));
     }
 }

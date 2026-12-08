@@ -26,4 +26,22 @@ enum WalletConversionReconciliationState: string
     {
         return "wallet_conversion.reconciliation_{$this->value}";
     }
+
+    /**
+     * True when the ledger evidence needs no operator: Balanced (the books agree
+     * with the movement) and Pending (the settling window has not elapsed, so there
+     * is nothing to disagree with yet). Only Mismatched demands attention.
+     */
+    public function isHealthy(): bool
+    {
+        return $this !== self::Mismatched;
+    }
+
+    /**
+     * The member-facing label, resolved through the translation key.
+     */
+    public function label(): string
+    {
+        return __($this->labelKey());
+    }
 }

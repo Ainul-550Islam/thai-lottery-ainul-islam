@@ -172,14 +172,14 @@ final class FrontendOpsServiceProvider extends ServiceProvider
         Response::macro('opsRateLimited', function (int $retryAfterSeconds, string $message = ''): JsonResponse {
             $retryAfter = max(1, $retryAfterSeconds);
 
-            return new JsonResponse([
+            return (new JsonResponse([
                 'status' => 'error',
                 'error' => [
                     'code' => 'RATE_LIMITED',
                     'message' => $message,
                 ],
                 'retry_after' => $retryAfter,
-            ], 429)->withHeaders(['Retry-After' => (string) $retryAfter]);
+            ], 429))->withHeaders(['Retry-After' => (string) $retryAfter]);
         });
 
         /**

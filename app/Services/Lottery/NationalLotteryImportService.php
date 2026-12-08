@@ -94,7 +94,7 @@ class NationalLotteryImportService
      *     message: string
      * }
      */
-    public function import(array $payload, string $provider, ?int $actorId = null, bool $autoPublish = true): array
+    public function import(array $payload, string $provider, ?int $actorId = null, bool $autoPublish = true, bool $dryRun = false): array
     {
         $provider = trim($provider);
 
@@ -152,6 +152,19 @@ class NationalLotteryImportService
 
         $payloadFingerprint = $this->payloadFingerprint($payload);
         $normalizedFingerprint = $this->normalizedFingerprint($normalised['values'], $normalised['iso_date']);
+
+        if ($dryRun) {
+            // Everything validated, nothing written - not even the draw row.
+            return $this->outcome(
+                self::STATUS_IMPORTED,
+                NationalLotteryDraw::buildReference($normalised['iso_date']),
+                null,
+                $sourceState,
+                false,
+                [],
+                'Dry run: payload is valid and was not written.',
+            );
+        }
 
         try {
             return DB::transaction(function () use (

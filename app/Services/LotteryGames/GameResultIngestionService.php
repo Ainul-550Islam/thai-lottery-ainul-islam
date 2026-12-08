@@ -71,6 +71,24 @@ final class GameResultIngestionService
     ) {}
 
     /**
+     * Stage the latest result of a game, or one specific draw when $drawNo is given.
+     *
+     * The single entry point the console command and the queue job share. It only
+     * chooses between ingestDraw() and ingestLatest(), which own the behaviour; a
+     * blank draw number means "the latest", not "a draw called ''".
+     *
+     * @return array<string, mixed>
+     */
+    public function ingest(string $gameCode, ?string $drawNo = null): array
+    {
+        $drawNo = $drawNo === null ? null : trim($drawNo);
+
+        return $drawNo === null || $drawNo === ''
+            ? $this->ingestLatest($gameCode)
+            : $this->ingestDraw($gameCode, $drawNo);
+    }
+
+    /**
      * Fetch and stage the most recent result of a game.
      *
      * @return array{game_code: string, staged: bool, import_id: int|null, draw_no: string|null, digits: string|null, source: string|null, status: string, publication: array<string, mixed>|null, reason: string|null}

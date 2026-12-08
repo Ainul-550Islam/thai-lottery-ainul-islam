@@ -344,7 +344,7 @@ final class LottoFinExecutiveDashboardController extends Controller
 
         return KycDocument::query()->latest('id')->limit(100)->get([
             'id', 'user_id', 'document_type', 'status', 'created_at',
-        ])->map(function (KycDocument $document): array {
+        ])->map(function (KycDocument $document) use ($reviewer): array {
             $token = $this->accountVerification->reviewerDocumentToken($document, $reviewer);
 
             return [

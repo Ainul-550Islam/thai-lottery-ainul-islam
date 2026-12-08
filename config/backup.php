@@ -68,6 +68,25 @@ return [
 
     /*
     |----------------------------------------------------------------------
+    | Offsite shipping and schedule
+    |----------------------------------------------------------------------
+    |
+    | Read by backup:execute-encrypted-worm and App\Providers\BackupServiceProvider.
+    | `disk` and `remote_prefix` mirror the `upload` block below under the names
+    | the command reads; they are fed by the same environment variables, so an
+    | existing BACKUP_DISK / BACKUP_DISK_PREFIX keeps working unchanged. A null
+    | disk means nothing is shipped.
+    |
+    */
+    'disk' => env('BACKUP_DISK'),
+    'remote_prefix' => env('BACKUP_REMOTE_PREFIX', env('BACKUP_DISK_PREFIX', 'database')),
+    'schedule' => [
+        'enabled' => (bool) env('BACKUP_SCHEDULE_ENABLED', true),
+        'at' => env('BACKUP_SCHEDULE_AT', '02:30'),
+    ],
+
+    /*
+    |----------------------------------------------------------------------
     | Dump behaviour
     |----------------------------------------------------------------------
     |

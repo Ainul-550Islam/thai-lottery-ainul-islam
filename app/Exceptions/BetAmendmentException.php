@@ -103,4 +103,18 @@ class BetAmendmentException extends BetDomainException
             $previous,
         );
     }
+
+    /**
+     * The amendment asks for exactly what the bet already is.
+     *
+     * @param  array<string, scalar|null>  $context
+     */
+    public static function nothingToChange(int $betId = 0, array $context = []): static
+    {
+        return static::withCode(
+            'bet_amendment_nothing_to_change',
+            'The amendment changes nothing about the bet, so there is nothing to replace.',
+            $betId > 0 ? array_merge(['bet_id' => $betId], $context) : $context,
+        );
+    }
 }

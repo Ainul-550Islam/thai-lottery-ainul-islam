@@ -189,4 +189,13 @@ class BetDomainException extends RuntimeException
             'context' => $this->context,
         ];
     }
+
+    /**
+     * The code a client can branch on, never null: the specific error code when
+     * the throwing site set one, otherwise the stable reason code of the refusal.
+     */
+    public function codeKey(): string
+    {
+        return $this->errorCode ?? $this->reasonCode();
+    }
 }

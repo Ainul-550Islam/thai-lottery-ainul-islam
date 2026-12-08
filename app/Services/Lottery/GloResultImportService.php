@@ -7,6 +7,7 @@ namespace App\Services\Lottery;
 use App\Enums\AuditAction;
 use App\Enums\DrawStatus;
 use App\Exceptions\DrawResultException;
+use App\Enums\GloSourceState;
 use App\Enums\ResultSourceType;
 use App\Enums\RiskLevel;
 use App\Models\AuditLog;
@@ -251,6 +252,368 @@ class GloResultImportService
         }
 
         return $this->persistPayload($draw, $provider, $payload, $actor);
+    }
+
+    /**
+     * Universal-lane intake: file an operator-supplied payload for one GLO draw.
+     *
+     * This is the entry point of `lottery:import-result --lane=glo`. It validates
+     * the payload as strictly as a provider does, resolves the local draw, and
+     * hands the result to persistPayload() - the writer every other GLO intake
+     * uses - so the result is filed Pending and a DIFFERENT operator must confirm
+     * it. Nothing here publishes.
+     *
+     * $autoPublish is REFUSED (AUTO_PUBLISH_FORBIDDEN), and deliberately: since the
+     * four-eyes fix, publication needs a second operator through
+     * DrawResultConfirmationService::confirm(), which this orchestrator cannot
+     * supply. Honouring the universal command's auto-publish default would be a
+     * single-command bypass of that guard.
+     *
+     * A dry run does everything that only reads - validation, draw lookup, replay
+     * and conflict detection - and writes nothing.
+     *
+     * @param  array<string, mixed>  $payload
+     * @return array{status: string, draw_reference: string|null, version: int|null, source_state: string, published: bool, errors: list<string>, message: string}
+     */
+    public function import(
+        array $payload,
+        string $provider,
+        ?int $actorId = null,
+        bool $autoPublish = false,
+        bool $dryRun = false,
+    ): array {
+        $provider = trim($provider);
+
+        if ($autoPublish) {
+            return $this->laneOutcome(
+                'rejected',
+                null,
+                null,
+                GloSourceState::Unavailable,
+                ['AUTO_PUBLISH_FORBIDDEN'],
+                'A GLO result cannot be auto-published: publication needs a second operator. '
+                .'Re-run with --no-publish to file the result for review, then confirm it with '
+                .'`php artisan lottery:publish-result <draw> --confirm`.',
+            );
+        }
+
+        $source = match ($provider) {
+            $this->fixtureProvider->name() => $this->fixtureProvider,
+            $this->officialProvider->name() => $this->officialProvider,
+            default => null,
+        };
+
+        if ($source === null) {
+            return $this->laneOutcome('rejected', null, null, GloSourceState::Unavailable, ['UNKNOWN_PROVIDER'], 'Unknown provider.');
+        }
+
+        $isFixture = $source === $this->fixtureProvider;
+
+        if (! $source->isConfigured()) {
+            return $this->laneOutcome(
+                'rejected',
+                null,
+                null,
+                GloSourceState::NotConfigured,
+                [$isFixture ? 'FIXTURE_LANE_DISABLED' : 'PROVIDER_NOT_CONFIGURED'],
+                $isFixture
+                    ? 'The fixture lane is disabled.'
+                    : 'The provider is not configured; no source state can be claimed for this payload.',
+            );
+        }
+
+        $sourceState = $isFixture ? GloSourceState::FixtureOnly : GloSourceState::OfficialSourceConfigured;
+        $normalised = $this->normaliseOperatorPayload($payload);
+
+        if ($normalised['errors'] !== []) {
+            return $this->laneOutcome('rejected', null, null, $sourceState, $normalised['errors'], 'Payload rejected by field validation.');
+        }
+
+        $values = $normalised['values'];
+        $drawNumber = (string) $values['draw_number'];
+
+        $draw = Draw::query()
+            ->where('draw_number', $drawNumber)
+            ->orWhere('uuid', $drawNumber)
+            ->first();
+
+        if (! $draw instanceof Draw) {
+            return $this->laneOutcome('rejected', $drawNumber, null, $sourceState, ['DRAW_NOT_FOUND'], 'No local draw matches this draw number.');
+        }
+
+        $drawId = (int) $draw->getKey();
+        $fingerprint = (string) $values['fingerprint'];
+
+        $replay = GloResultImport::query()
+            ->where('draw_id', $drawId)
+            ->where('result_fingerprint', $fingerprint)
+            ->where('status', 'imported')
+            ->exists();
+
+        if (! $replay && $this->ingestion->pendingIngestion($drawId) !== null) {
+            return $this->laneOutcome(
+                'conflict',
+                $drawNumber,
+                null,
+                $sourceState,
+                ['RESULT_ALREADY_PENDING'],
+                'A different result is already awaiting review for this draw; an import does not replace it.',
+            );
+        }
+
+        if ($dryRun) {
+            return $this->laneOutcome(
+                $replay ? 'duplicate' : 'imported',
+                $drawNumber,
+                null,
+                $sourceState,
+                [],
+                $replay ? 'Dry run: this exact result is already filed.' : 'Dry run: payload is valid and was not written.',
+            );
+        }
+
+        $actor = null;
+
+        if ($actorId !== null) {
+            $actor = User::query()->find($actorId);
+
+            if (! $actor instanceof User) {
+                return $this->laneOutcome('rejected', $drawNumber, null, $sourceState, ['ACTOR_NOT_FOUND'], 'The importing operator does not exist.');
+            }
+        }
+
+        $providerPayload = [
+            'status' => 'imported',
+            'provider' => $provider,
+            'endpoint' => null,
+            'draw_number' => $drawNumber,
+            'first_prize' => $values['first_prize'],
+            'bottom_two' => $values['bottom_two'],
+            'second_prize' => $values['second_prize'],
+            'third_prize' => $values['third_prize'],
+            'n3' => $values['n3'],
+            'tiers' => $values['tiers'],
+            'failure_reason' => null,
+            'fingerprint' => $fingerprint,
+        ];
+
+        $filed = $this->db->connection()->transaction(function () use ($draw, $source, $providerPayload, $actor): array {
+            $locked = Draw::query()->lockForUpdate()->findOrFail($draw->getKey());
+            $outcome = $this->persistPayload($locked, $source, $providerPayload, $actor);
+
+            if (($outcome['import']->status ?? null) === 'imported'
+                && is_array($outcome['ingestion'])
+                && ($outcome['ingestion']['status'] ?? null) === 'pending'
+                && $locked->status === DrawStatus::Closed) {
+                $this->lifecycle->markResultPending($locked->fresh());
+            }
+
+            return $outcome;
+        });
+
+        $import = $filed['import'];
+
+        if (($import->status ?? null) !== 'imported') {
+            return $this->laneOutcome(
+                'rejected',
+                $drawNumber,
+                null,
+                $sourceState,
+                [strtoupper((string) ($import->status ?? 'failed'))],
+                (string) ($import->failure_reason ?? 'The result was not filed.'),
+            );
+        }
+
+        $version = isset($filed['ingestion']['version']) ? (int) $filed['ingestion']['version'] : null;
+        $created = (bool) $import->wasRecentlyCreated;
+
+        return $this->laneOutcome(
+            $created ? 'imported' : 'duplicate',
+            $drawNumber,
+            $version,
+            $sourceState,
+            [],
+            $created
+                ? 'Result filed as Pending; a second operator must confirm it before it is published.'
+                : 'This exact result was already filed; nothing changed.',
+        );
+    }
+
+    /**
+     * Strict validation of an operator-supplied payload, field by field.
+     *
+     * A provider drops what it cannot read and lets ingestion refuse the draw; an
+     * operator's payload is refused outright instead, because a malformed list that
+     * is quietly shortened would be filed as a different result. The fingerprint is
+     * the providers' own formula, so the same result arriving by either route
+     * carries the same fingerprint and replays idempotently.
+     *
+     * @param  array<string, mixed>  $payload
+     * @return array{errors: list<string>, values: array<string, mixed>}
+     */
+    private function normaliseOperatorPayload(array $payload): array
+    {
+        $errors = [];
+
+        $drawNumber = trim((string) ($payload['draw_number'] ?? $payload['draw'] ?? ''));
+
+        if ($drawNumber === '' || strlen($drawNumber) > 64) {
+            $errors[] = 'DRAW_NUMBER_INVALID';
+        }
+
+        $first = $this->strictDigits($payload['first_prize'] ?? $payload['first'] ?? null, 6);
+
+        if ($first === null) {
+            $errors[] = 'FIRST_PRIZE_INVALID';
+        }
+
+        // The two-digit prize is drawn separately and is never derived from the
+        // six-digit number: it must be supplied, as `bottom_two` or as the single
+        // entry of `last_two`.
+        $bottomRaw = $payload['bottom_two'] ?? null;
+
+        if ($bottomRaw === null && is_array($payload['last_two'] ?? null) && count($payload['last_two']) === 1) {
+            $bottomRaw = array_values($payload['last_two'])[0];
+        }
+
+        $bottomTwo = $this->strictDigits($bottomRaw, 2);
+
+        if ($bottomTwo === null) {
+            $errors[] = 'BOTTOM_TWO_INVALID';
+        }
+
+        $seconds = $this->strictDigitList($payload['second_prize'] ?? $payload['second'] ?? [], 6, 'SECOND_PRIZE_INVALID', $errors);
+        $thirds = $this->strictDigitList($payload['third_prize'] ?? $payload['third'] ?? [], 6, 'THIRD_PRIZE_INVALID', $errors);
+
+        $n3 = [];
+        $rawN3 = $payload['n3'] ?? [];
+
+        if (! is_array($rawN3)) {
+            $errors[] = 'N3_INVALID';
+        } else {
+            $groups = ['special', 'first', 'second', 'third'];
+
+            foreach ($groups as $group) {
+                $list = $this->strictDigitList($rawN3[$group] ?? [], 3, 'N3_INVALID', $errors);
+
+                if ($list !== []) {
+                    $n3[$group] = $list;
+                }
+            }
+
+            if (array_diff(array_keys($rawN3), $groups) !== []) {
+                $errors[] = 'N3_INVALID';
+            }
+        }
+
+        $tiers = [];
+        $rawTiers = $payload['tiers'] ?? [];
+
+        if (! is_array($rawTiers)) {
+            $errors[] = 'TIERS_INVALID';
+        } else {
+            $widths = ['fourth' => 6, 'fifth' => 6, 'front_three' => 3, 'last_three' => 3, 'last_two' => 2];
+
+            foreach ($widths as $tier => $digits) {
+                $tiers[$tier] = $this->strictDigitList($rawTiers[$tier] ?? [], $digits, 'TIERS_INVALID', $errors);
+            }
+
+            if (array_diff(array_keys($rawTiers), array_keys($widths)) !== []) {
+                $errors[] = 'TIERS_INVALID';
+            }
+        }
+
+        $errors = array_values(array_unique($errors));
+
+        return [
+            'errors' => $errors,
+            'values' => [
+                'draw_number' => $drawNumber,
+                'first_prize' => $first,
+                'bottom_two' => $bottomTwo,
+                'second_prize' => $seconds,
+                'third_prize' => $thirds,
+                'n3' => $n3,
+                'tiers' => $tiers,
+                'fingerprint' => $errors === []
+                    ? hash('sha256', json_encode([$drawNumber, $first, $seconds, $thirds, $n3, $bottomTwo], JSON_THROW_ON_ERROR))
+                    : null,
+            ],
+        ];
+    }
+
+    /**
+     * Exactly $digits digits, leading zeros included. An integer is padded back
+     * to width, because a JSON number cannot carry its leading zeros.
+     */
+    private function strictDigits(mixed $value, int $digits): ?string
+    {
+        if ($value === null) {
+            return null;
+        }
+
+        $asString = is_int($value) ? sprintf('%0'.$digits.'d', $value) : trim((string) $value);
+
+        return preg_match('/\A\d{'.$digits.'}\z/D', $asString) === 1 ? $asString : null;
+    }
+
+    /**
+     * @param  list<string>  $errors  collects $errorCode once per malformed list
+     * @return list<string>
+     */
+    private function strictDigitList(mixed $value, int $digits, string $errorCode, array &$errors): array
+    {
+        if ($value === [] || $value === null) {
+            return [];
+        }
+
+        if (! is_array($value)) {
+            $errors[] = $errorCode;
+
+            return [];
+        }
+
+        $out = [];
+
+        foreach ($value as $item) {
+            $formatted = $this->strictDigits($item, $digits);
+
+            if ($formatted === null) {
+                $errors[] = $errorCode;
+
+                continue;
+            }
+
+            $out[] = $formatted;
+        }
+
+        return $out;
+    }
+
+    /**
+     * The lane-shaped answer ResultImportService returns for every lane.
+     *
+     * @param  list<string>  $errors
+     * @return array{status: string, draw_reference: string|null, version: int|null, source_state: string, published: bool, errors: list<string>, message: string}
+     */
+    private function laneOutcome(
+        string $status,
+        ?string $drawReference,
+        ?int $version,
+        GloSourceState $sourceState,
+        array $errors,
+        string $message,
+    ): array {
+        return [
+            'status' => $status,
+            'draw_reference' => $drawReference,
+            'version' => $version,
+            'source_state' => $sourceState->value,
+            // This service cannot publish; see the class docblock.
+            'published' => false,
+            'errors' => array_values($errors),
+            'message' => $message,
+        ];
     }
 
     /**

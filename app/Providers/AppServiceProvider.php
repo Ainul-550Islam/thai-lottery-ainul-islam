@@ -35,6 +35,10 @@ class AppServiceProvider extends ServiceProvider
 
         $this->app->register(\App\Providers\PublicServicesServiceProvider::class);
 
+        // The nightly encrypted database backup is schedule-only, so it lives in a
+        // provider of its own and is switched by config('backup.schedule.enabled').
+        $this->app->register(\App\Providers\BackupServiceProvider::class);
+
         // The original repository exposed this manual-queue service in two
         // namespaces. Keep one implementation under Payment while preserving
         // container/direct class references made by an older deployment.

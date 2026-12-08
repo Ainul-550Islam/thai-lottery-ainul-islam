@@ -43,6 +43,7 @@ enum LedgerEntryPurpose: string
             FinancialTransactionType::Reversal => self::Reversal,
             FinancialTransactionType::Adjustment => self::Adjustment,
             FinancialTransactionType::Transfer => self::Adjustment,
+            FinancialTransactionType::Bonus => self::Adjustment,
             FinancialTransactionType::Settlement => self::PrizePayout,
         };
     }

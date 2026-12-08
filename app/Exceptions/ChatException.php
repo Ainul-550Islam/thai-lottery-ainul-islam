@@ -259,4 +259,30 @@ final class ChatException extends RuntimeException
             ['key' => $key],
         );
     }
+
+    /**
+     * An attachment was refused. $message says why and is safe to show the sender;
+     * the machine code stays the one every attachment refusal shares.
+     */
+    public static function attachmentRejected(string $message): self
+    {
+        return new self(
+            'chat_attachment_not_allowed',
+            $message,
+            422,
+            ['reason' => $message],
+        );
+    }
+
+    /**
+     * A canned-response shortcut failed validation; $message says how.
+     */
+    public static function invalidCannedShortcut(string $message): self
+    {
+        return new self(
+            'chat_canned_shortcut_invalid',
+            $message,
+            422,
+        );
+    }
 }

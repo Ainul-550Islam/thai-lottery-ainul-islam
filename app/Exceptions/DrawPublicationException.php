@@ -44,6 +44,13 @@ final class DrawPublicationException extends Exception
      */
     public const CODE_FOUR_EYES_REQUIRED = 'DRAW_PUB_FOUR_EYES_REQUIRED';
 
+    /**
+     * The result came from a source whose provenance cannot be trusted: no
+     * verifiable origin, a fixture outside a fixture environment, or a source the
+     * configuration does not list.
+     */
+    public const CODE_UNTRUSTED_PROVENANCE = 'DRAW_PUB_UNTRUSTED_PROVENANCE';
+
     public function __construct(
         string $message,
         private readonly string $errorCode,
@@ -142,5 +149,19 @@ final class DrawPublicationException extends Exception
     public function context(): array
     {
         return $this->errorContext;
+    }
+
+    /**
+     * Publication refused because the result's provenance cannot be trusted.
+     *
+     * @param  array<string, scalar|null>  $context
+     */
+    public static function untrustedProvenance(string $reason, array $context = []): self
+    {
+        return new self(
+            sprintf('Draw publication refused (untrusted provenance): %s', $reason),
+            self::CODE_UNTRUSTED_PROVENANCE,
+            $context + ['reason' => $reason],
+        );
     }
 }

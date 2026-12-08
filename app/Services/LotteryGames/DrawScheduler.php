@@ -7,10 +7,12 @@ namespace App\Services\LotteryGames;
 use App\DTOs\LotteryGames\GameDefinition;
 use App\Enums\DrawStatus;
 use App\Enums\DrawType;
+use App\Exceptions\DrawLifecycleException;
 use App\Exceptions\LotteryGameException;
 use App\Models\Draw;
 use App\Services\Draw\DrawLifecycleService;
 use Carbon\CarbonImmutable;
+use Carbon\CarbonInterface;
 use Cron\CronExpression;
 
 /**
@@ -155,14 +157,130 @@ final class DrawScheduler
     }
 
     /**
+     * Materialise every draw the game's calendar declares inside the next $days
+     * days, then open the ones whose betting window has begun.
+     *
+     * The single entry point the console command and the queue job share.
+     * Idempotent: draw codes are deterministic, so a second run finds the rows it
+     * already created and reports them as `existing`.
+     *
+     * A game with several daily draws declares several draw_cron expressions and
+     * each one is a series of its own. A draw code names exactly one instant, so
+     * the series cannot collide; two expressions that land on the same instant
+     * produce the same code and the second is simply `existing`.
+     *
+     * Every series is bounded by MAX_AHEAD slots, so a game that draws every few
+     * minutes may not reach the end of a long window; `capped` says so instead of
+     * letting a truncated schedule look complete.
+     *
+     * Opening is the lifecycle service's Draft -> Open transition, never a status
+     * written here. A Scheduled draw whose window is not open (not begun, or past
+     * its cutoff) stays Scheduled and is counted in `skipped`, as is an
+     * expression that cannot be resolved and a draw the lifecycle refuses to open.
+     *
+     * @return array{game_code: string, created: int, existing: int, opened: int, skipped: int, capped: bool}
+     *
+     * @throws LotteryGameException game_not_configured
+     */
+    public function generate(GameDefinition $game, int $days = 7, ?CarbonImmutable $from = null): array
+    {
+        $this->assertSchedulable($game);
+
+        $from ??= CarbonImmutable::now($this->timezoneFor($game));
+        $horizon = $from->addDays(max(1, $days));
+
+        $created = 0;
+        $existing = 0;
+        $skipped = 0;
+        $capped = false;
+
+        foreach ($game->drawCron as $expression) {
+            $seriesCapped = true;
+
+            for ($nth = 0; $nth < self::MAX_AHEAD; $nth++) {
+                $scheduledAt = $this->nextRun($game, $nth, $from, $expression);
+
+                if (! $scheduledAt instanceof CarbonImmutable) {
+                    // An expression that cannot be resolved is reported, never guessed at.
+                    $skipped++;
+                    $seriesCapped = false;
+
+                    break;
+                }
+
+                if ($scheduledAt->greaterThan($horizon)) {
+                    $seriesCapped = false;
+
+                    break;
+                }
+
+                $drawCode = $this->drawCodeFor($game, $scheduledAt);
+
+                if ($this->drawExists($drawCode)) {
+                    $existing++;
+
+                    continue;
+                }
+
+                $this->createDraw($game, $scheduledAt, $drawCode);
+                $created++;
+            }
+
+            $capped = $capped || $seriesCapped;
+        }
+
+        $opened = 0;
+        $now = now();
+
+        // The one-day margin on the lower bound is wider than any timezone offset,
+        // so it bounds the read without ever hiding a draw that is still live.
+        $scheduled = Draw::query()
+            ->where('game_type', $game->code)
+            ->where('status', DrawStatus::Scheduled->value)
+            ->where('scheduled_at', '>=', $now->copy()->subDay())
+            ->orderBy('scheduled_at')
+            ->get();
+
+        foreach ($scheduled as $draw) {
+            $notYetOpen = $draw->betting_open_at instanceof CarbonInterface && $draw->betting_open_at->isAfter($now);
+            $pastCutoff = $draw->betting_close_at instanceof CarbonInterface && $draw->betting_close_at->isBefore($now);
+
+            if ($notYetOpen || $pastCutoff) {
+                $skipped++;
+
+                continue;
+            }
+
+            try {
+                $this->lifecycle->open($draw, ['opened_by' => 'DrawScheduler']);
+                $opened++;
+            } catch (DrawLifecycleException) {
+                $skipped++;
+            }
+        }
+
+        return [
+            'game_code' => $game->code,
+            'created' => $created,
+            'existing' => $existing,
+            'opened' => $opened,
+            'skipped' => $skipped,
+            'capped' => $capped,
+        ];
+    }
+
+    /**
      * The n-th next scheduled instant for a game, in the game's timezone.
      *
      * Returns null when the expression yields nothing (an impossible date, which
      * cron-expression reports by throwing) rather than guessing one.
+     *
+     * $expression selects one of the game's draw_cron entries (a game with several
+     * daily draws declares several); the first usable one is used when omitted.
      */
-    public function nextRun(GameDefinition $game, int $nth = 0, ?CarbonImmutable $from = null): ?CarbonImmutable
+    public function nextRun(GameDefinition $game, int $nth = 0, ?CarbonImmutable $from = null, ?string $expression = null): ?CarbonImmutable
     {
-        $expression = $this->primaryCron($game);
+        $expression ??= $this->primaryCron($game);
 
         if ($expression === null) {
             return null;
@@ -170,7 +288,10 @@ final class DrawScheduler
 
         try {
             $next = (new CronExpression($expression))->getNextRunDate(
-                ($from ?? CarbonImmutable::now($this->timezoneFor($game)))->toDateTimeString(),
+                // The instant itself, not its wall-clock string: the library reads a string in PHP's
+                // default timezone and would shift the start by the zone offset, silently skipping
+                // a draw that is less than that many hours away.
+                $from ?? CarbonImmutable::now($this->timezoneFor($game)),
                 max(0, $nth),
                 false,
                 $this->timezoneFor($game),

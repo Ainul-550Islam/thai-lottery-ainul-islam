@@ -4,9 +4,15 @@ declare(strict_types=1);
 
 namespace App\Exceptions\Wallet;
 
-use App\Enums\WalletConversionRejectionReason;
 use Throwable;
 
+/**
+ * The quote a member (or a retry) refers to does not exist.
+ *
+ * The code is the WalletConversionRejectionReason::QuoteNotFound backing value, so
+ * rejectionReason() resolves it back to the enum. Most refusals in this lane are
+ * 422; a missing quote is a 404, because the resource itself is absent.
+ */
 final class ConversionQuoteNotFoundException extends ConversionException
 {
     public const ERROR_CODE = 'quote_not_found';
@@ -16,14 +22,17 @@ final class ConversionQuoteNotFoundException extends ConversionException
         ?Throwable $previous = null,
     ) {
         parent::__construct(
-            message: $quoteReference !== ''
+            $quoteReference !== ''
                 ? sprintf('Conversion quote [%s] was not found.', $quoteReference)
                 : 'Conversion quote was not found.',
-            rejectionReason: WalletConversionRejectionReason::QuoteNotFound,
-            errorCode: self::ERROR_CODE,
-            context: array_filter(['quote_reference' => $quoteReference]),
-            httpStatus: 404,
-            previous: $previous,
+            self::ERROR_CODE,
+            array_filter(['quote_reference' => $quoteReference]),
+            $previous,
         );
+    }
+
+    public function httpStatus(): int
+    {
+        return 404;
     }
 }

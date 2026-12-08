@@ -49,10 +49,10 @@ final class ImportGameResultsCommand extends Command
                 $result = $ingestion->ingest($code, $drawNo);
 
                 $this->line(sprintf(
-                    '%s: status %s (boundary: %s)%s',
+                    '%s: status %s%s%s',
                     $code,
                     $result['status'],
-                    $result['boundary'],
+                    $result['draw_no'] === null ? '' : ' (draw '.$result['draw_no'].')',
                     $result['reason'] === null ? '' : ' — '.$result['reason'],
                 ));
 

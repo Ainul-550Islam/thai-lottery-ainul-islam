@@ -16,6 +16,8 @@ namespace App\Enums\Chat;
 |        conversation timeline an agent reads in order.
 | System a platform-generated state line ("Agent joined", "Closed after
 |        inactivity"). Not editable, not replyable.
+| Attachment a message that carries files and no text body. Visible to the visitor,
+|        writable by both sides, and part of every transcript.
 |
 | WHY 'internal' IS NOT A BOOLEAN, AS IT IS ON support_messages
 | support_messages carries a boolean `internal` column. That works when
@@ -31,6 +33,7 @@ enum ChatMessageKind: string
     case Text = 'text';
     case Note = 'note';
     case System = 'system';
+    case Attachment = 'attachment';
 
     /**
      * @return array<int, string>
@@ -46,6 +49,7 @@ enum ChatMessageKind: string
             self::Text => 'Message',
             self::Note => 'Internal note',
             self::System => 'System',
+            self::Attachment => 'Attachment',
         };
     }
 
@@ -64,20 +68,20 @@ enum ChatMessageKind: string
 
     /**
      * Whether the visitor is allowed to CREATE this kind.
-     * A visitor may only ever write Text.
+     * A visitor may write Text and Attachment, never Note or System.
      */
     public function isWritableByVisitor(): bool
     {
-        return $this === self::Text;
+        return $this === self::Text || $this === self::Attachment;
     }
 
     /**
      * Whether an agent may create this kind.
-     * An agent writes Text and Note; System is platform-owned.
+     * An agent writes Text, Attachment and Note; System is platform-owned.
      */
     public function isWritableByAgent(): bool
     {
-        return $this === self::Text || $this === self::Note;
+        return $this === self::Text || $this === self::Note || $this === self::Attachment;
     }
 
     /**

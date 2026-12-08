@@ -37,25 +37,42 @@ class ResultController
         $laneKey = strtolower(trim($lane));
 
         return match ($laneKey) {
-            'national' => $this->formatResult($this->national->latestResult(), 'national'),
-            'weekly' => $this->formatResult($this->weekly->latestResult(), 'weekly'),
-            'bingo', 'mega' => $this->formatResult($this->bingo->latestResult(), 'bingo'),
-            'pcso' => $this->formatResult($this->pcso->latestResult(), 'pcso'),
+            'national' => $this->formatResult($this->national->currentResult(), 'national'),
+            'weekly' => $this->formatResult($this->weekly->currentResult(), 'weekly'),
+            'bingo', 'mega' => $this->formatResult($this->bingo->currentResult(), 'bingo'),
+            'pcso' => $this->formatResult($this->pcso->currentResult(), 'pcso'),
             default => ApiResponse::error('unsupported_lane', "Lottery lane [{$laneKey}] is not supported.", 404),
         };
     }
 
-    private function formatResult($result, string $lane): JsonResponse
+    /**
+     * Wrap a lane's public projection in the universal envelope.
+     *
+     * All four lanes answer currentResult() with the same projection shape
+     * (ProvidesCurrentResult), so one formatter serves them all. A lane with no
+     * published draw has no `draw` and answers 404, as before. A draw that exists
+     * but published no numbers is still a draw: it is returned with its own
+     * status (RESULT_UNAVAILABLE) instead of being reported as missing.
+     *
+     * @param  array<string, mixed>  $projection
+     */
+    private function formatResult(array $projection, string $lane): JsonResponse
     {
-        if ($result === null) {
+        $draw = $projection['draw'] ?? null;
+
+        if (($projection['available'] ?? false) !== true || ! is_array($draw)) {
             return ApiResponse::error('result_not_found', "No published result found for [{$lane}].", 404);
         }
 
+        $date = $draw['date'] ?? null;
+        $numbers = $projection['numbers'] ?? null;
+
         return ApiResponse::success([
             'lane' => $lane,
-            'draw_date' => $result->draw_date ?? null,
-            'first_prize' => $result->first_prize ?? null,
-            'result_data' => $result->toArray(),
+            'status' => $projection['status'] ?? null,
+            'draw_date' => is_array($date) ? ($date['iso'] ?? null) : null,
+            'first_prize' => is_array($numbers) ? ($numbers['first_prize'] ?? null) : null,
+            'result_data' => $projection,
         ], "Latest [{$lane}] result retrieved successfully.");
     }
 }

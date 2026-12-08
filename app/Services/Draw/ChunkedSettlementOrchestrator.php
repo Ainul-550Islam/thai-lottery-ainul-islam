@@ -959,7 +959,7 @@ final class ChunkedSettlementOrchestrator
     public static function settleableStatuses(): array
     {
         return [
-            BetStatus::Accepted->value,
+            BetStatus::Active->value,
             BetStatus::Won->value,
             BetStatus::Lost->value,
         ];

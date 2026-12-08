@@ -294,4 +294,19 @@ final class ConversionQuoteService
         $quote->converted_id = $conversionId;
         $quote->save();
     }
+
+    /**
+     * Expire every open quote that is past its expiry instant.
+     *
+     * The sweep (ExpireConversionQuotesJob) calls this; the single UPDATE lives in
+     * the repository, next to the other reads and writes of the quote table. It is
+     * idempotent: a quote that is already expired or already consumed is not
+     * matched again.
+     *
+     * @return int the number of quotes expired
+     */
+    public function expireStale(?Clock $now = null): int
+    {
+        return $this->repository->expireStale($now);
+    }
 }

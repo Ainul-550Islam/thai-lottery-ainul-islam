@@ -198,7 +198,7 @@ class ConversionStatusCommand extends Command
     private function openQuotes(): int
     {
         return (int) WalletConversionQuote::query()
-            ->where('status', '=', WalletConversionStatus::Quoted->value)
+            ->where('status', '=', \App\Enums\WalletConversionQuoteStatus::Open->value)
             ->count();
     }
 

@@ -28,6 +28,10 @@ namespace App\Enums;
  * 'adjustment' back to self::Adjustment. Adding a real Fee case to
  * TransactionType would be a change to a file outside the requested scope.
  *
+ * The same holds for Self::Bonus (promotional credits such as coupon and loyalty
+ * rewards): it persists as TransactionType::Adjustment, reads back as Adjustment,
+ * and posts against the adjustment-equity account.
+ *
  * This enum performs no arithmetic, no database access and no ledger logic.
  */
 enum FinancialTransactionType: string
@@ -43,6 +47,7 @@ enum FinancialTransactionType: string
     case Adjustment = 'adjustment';
     case Transfer = 'transfer';
     case Settlement = 'settlement';
+    case Bonus = 'bonus';
 
     /**
      * @return array<int, string>
@@ -104,6 +109,7 @@ enum FinancialTransactionType: string
             self::Payout => TransactionType::Payout,
             self::Commission => TransactionType::Commission,
             self::Fee => TransactionType::Adjustment,
+            self::Bonus => TransactionType::Adjustment,
             self::Reversal => TransactionType::Reversal,
             self::Adjustment => TransactionType::Adjustment,
             self::Transfer => TransactionType::Transfer,
@@ -125,6 +131,7 @@ enum FinancialTransactionType: string
             self::Adjustment => 'Adjustment',
             self::Transfer => 'Transfer',
             self::Settlement => 'Settlement',
+            self::Bonus => 'Bonus',
         };
     }
 
@@ -140,7 +147,7 @@ enum FinancialTransactionType: string
     public function walletSide(): ?LedgerEntryType
     {
         return match ($this) {
-            self::Deposit, self::BetRefund, self::Payout, self::Commission => LedgerEntryType::Credit,
+            self::Deposit, self::BetRefund, self::Payout, self::Commission, self::Bonus => LedgerEntryType::Credit,
             self::Withdrawal, self::BetDebit, self::Fee => LedgerEntryType::Debit,
             self::Reversal, self::Adjustment, self::Transfer, self::Settlement => null,
         };
@@ -197,7 +204,7 @@ enum FinancialTransactionType: string
             self::Withdrawal => 'total_withdrawn',
             self::BetDebit => 'total_wagered',
             self::Payout => 'total_won',
-            self::BetRefund, self::Commission, self::Fee,
+            self::BetRefund, self::Commission, self::Fee, self::Bonus,
             self::Reversal, self::Adjustment, self::Transfer, self::Settlement => null,
         };
     }

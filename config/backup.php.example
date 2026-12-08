@@ -1,0 +1,57 @@
+<?php
+
+declare(strict_types=1);
+
+/*
+|--------------------------------------------------------------------------
+| Database backup
+|--------------------------------------------------------------------------
+|
+| Read by BackupCipher (key, key_file), DatabaseDumpService (dump, restore),
+| backup:execute-encrypted-worm / backup:verify / backup:extract (path, disk),
+| ops:health and the production preflight (path), and BackupServiceProvider
+| (schedule). Created by fix-missing-methods.sh only because the file was missing.
+|
+*/
+
+return [
+    // Where archives, their .sha256 sidecars and latest.json live. It must be
+    // OUTSIDE the web root: the commands and the preflight refuse a path under public/.
+    'path' => env('BACKUP_PATH', storage_path('app/backups')),
+
+    // The encryption key: at least 32 characters, never a placeholder. Prefer the
+    // key file (a mounted secret) over putting the key in the environment.
+    'key' => env('BACKUP_ENCRYPTION_KEY'),
+    'key_file' => env('BACKUP_ENCRYPTION_KEY_FILE'),
+
+    // Optional offsite copy of every verified backup: the name of a disk from
+    // config/filesystems.php, typically an object store whose bucket enforces
+    // immutable (WORM) retention by default. Empty keeps backups local.
+    'disk' => env('BACKUP_DISK'),
+    'remote_prefix' => env('BACKUP_REMOTE_PREFIX', 'backups'),
+
+    'schedule' => [
+        'enabled' => (bool) env('BACKUP_SCHEDULE_ENABLED', true),
+        // Server time, HH:MM.
+        'at' => env('BACKUP_SCHEDULE_AT', '02:30'),
+    ],
+
+    'dump' => [
+        'mysql' => [
+            'binary' => env('BACKUP_MYSQLDUMP_BINARY', 'mysqldump'),
+            'options' => [],
+        ],
+        'pgsql' => [
+            'binary' => env('BACKUP_PG_DUMP_BINARY', 'pg_dump'),
+            'options' => [],
+        ],
+        'timeout_seconds' => (int) env('BACKUP_DUMP_TIMEOUT', 3600),
+        // Tables whose rows are not worth keeping (caches, sessions, job payloads).
+        'exclude_tables' => [],
+    ],
+
+    'restore' => [
+        'mysql_binary' => env('BACKUP_MYSQL_BINARY', 'mysql'),
+        'pgsql_binary' => env('BACKUP_PSQL_BINARY', 'psql'),
+    ],
+];

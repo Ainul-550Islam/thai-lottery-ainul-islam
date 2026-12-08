@@ -57,25 +57,46 @@ final class WalletReservationService
      * @throws WalletReservationException
      */
     public function reserve(
-        WalletReservationData|int $userIdOrData,
+        WalletReservationData|Wallet|int|null $userIdOrData = null,
         ?string $amount = null,
         ?string $currency = null,
         ?string $reason = null,
-        int $ttlSeconds = 300
+        int $ttlSeconds = 300,
+        ?int $userId = null,
+        ?string $reference = null
     ): array|WalletReservation {
         if ($userIdOrData instanceof WalletReservationData) {
             $data = $userIdOrData;
             $returnArray = true;
         } else {
-            $userId = $userIdOrData;
-            $currencyCode = $currency !== null ? strtoupper($currency) : 'THB';
-            $wallet = $this->wallets->getOrCreateWallet($userId, $currencyCode);
-            $ref = 'resv_'.bin2hex(random_bytes(8));
+            if ($userIdOrData instanceof Wallet) {
+                $wallet = $userIdOrData;
+
+                if ($userId !== null && (int) $wallet->user_id !== $userId) {
+                    throw WalletReservationException::malformed('the wallet does not belong to the user the reservation is for');
+                }
+
+                $currencyCode = $currency !== null
+                    ? strtoupper($currency)
+                    : ($wallet->currency instanceof \BackedEnum
+                        ? strtoupper((string) $wallet->currency->value)
+                        : strtoupper((string) $wallet->currency));
+            } else {
+                $ownerId = $userIdOrData ?? $userId;
+
+                if ($ownerId === null) {
+                    throw WalletReservationException::malformed('a reservation needs a user id, a wallet or a reservation request');
+                }
+
+                $currencyCode = $currency !== null ? strtoupper($currency) : 'THB';
+                $wallet = $this->wallets->getOrCreateWallet($ownerId, $currencyCode);
+            }
+
             $data = new WalletReservationData(
                 walletId: (int) $wallet->id,
                 amount: (string) $amount,
                 currency: $currencyCode,
-                reference: $ref,
+                reference: $reference ?? 'resv_'.bin2hex(random_bytes(8)),
                 purpose: LedgerEntryPurpose::Reservation,
                 expiresAt: Carbon::now()->addSeconds($ttlSeconds)->toIso8601String(),
                 description: $reason ?? 'Wallet reservation',

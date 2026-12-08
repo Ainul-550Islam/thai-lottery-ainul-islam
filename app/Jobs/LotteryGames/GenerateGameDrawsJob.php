@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Jobs\LotteryGames;
 
+use App\Exceptions\LotteryGameException;
 use App\Services\LotteryGames\DrawScheduler;
 use App\Services\LotteryGames\GameRegistry;
 use Illuminate\Contracts\Queue\ShouldBeUnique;
@@ -52,7 +53,18 @@ final class GenerateGameDrawsJob implements ShouldBeUnique, ShouldQueue
                 continue;
             }
 
-            $result = $scheduler->generate($game, $this->days);
+            try {
+                $result = $scheduler->generate($game, $this->days);
+            } catch (LotteryGameException $e) {
+                // One game without a usable calendar must not stop the others from
+                // getting their draws: report it and carry on.
+                Log::warning('lottery_games.generate_draws_refused', [
+                    'game_code' => $code,
+                    'reason' => $e->errorCode(),
+                ]);
+
+                continue;
+            }
 
             Log::info('lottery_games.generate_draws', $result);
         }

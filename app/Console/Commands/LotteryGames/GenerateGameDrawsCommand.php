@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Console\Commands\LotteryGames;
 
+use App\Exceptions\LotteryGameException;
 use App\Services\LotteryGames\DrawScheduler;
 use App\Services\LotteryGames\GameRegistry;
 use Illuminate\Console\Command;
@@ -55,7 +56,13 @@ final class GenerateGameDrawsCommand extends Command
                 continue;
             }
 
-            $result = $scheduler->generate($game, $days);
+            try {
+                $result = $scheduler->generate($game, $days);
+            } catch (LotteryGameException $e) {
+                $this->warn("{$code}: refused ({$e->errorCode()}). Nothing scheduled.");
+
+                continue;
+            }
 
             $this->line(sprintf(
                 '%s: created %d, existing %d, opened %d, skipped %d',
@@ -65,6 +72,10 @@ final class GenerateGameDrawsCommand extends Command
                 $result['opened'],
                 $result['skipped'],
             ));
+
+            if ($result['capped']) {
+                $this->warn("{$code}: stopped at the per-series limit before reaching --days; run it again later for the remaining draws.");
+            }
         }
 
         return $failures === 0 ? self::SUCCESS : self::FAILURE;

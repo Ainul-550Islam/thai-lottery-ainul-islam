@@ -187,13 +187,6 @@ return Application::configure(basePath: dirname(__DIR__))
             ->appendOutputTo(storage_path('logs/operations-readiness.log'))
             ->description('Report which provider lanes are configured and which commands are scheduled');
 
-        $schedule->command('conversions:expire-quotes')
-            ->everyFiveMinutes()
-            ->withoutOverlapping(5)
-            ->onOneServer()
-            ->timezone(config('app.timezone', 'UTC'))
-            ->appendOutputTo(storage_path('logs/conversion-quote-expiry.log'))
-            ->description('Mark expired wallet conversion quotes so they cannot be executed');
 
         $schedule->command('conversions:reconcile-ledger')
             ->hourly()

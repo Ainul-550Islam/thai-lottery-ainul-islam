@@ -577,7 +577,7 @@ final class WalletService
             FinancialTransactionType::Settlement => self::ACCOUNT_SYSTEM_CASH,
 
             // Manual corrections and internal transfers land on equity.
-            FinancialTransactionType::Adjustment, FinancialTransactionType::Transfer => self::ACCOUNT_ADJUSTMENT_EQUITY,
+            FinancialTransactionType::Adjustment, FinancialTransactionType::Transfer, FinancialTransactionType::Bonus => self::ACCOUNT_ADJUSTMENT_EQUITY,
 
             // A reversal has no intrinsic counterpart: the service reverses the
             // original entries instead of deriving new accounts, so asking for a

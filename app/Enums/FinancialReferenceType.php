@@ -96,6 +96,7 @@ enum FinancialReferenceType: string
             FinancialTransactionType::Reversal => self::Reversal,
             FinancialTransactionType::Adjustment,
             FinancialTransactionType::Transfer,
+            FinancialTransactionType::Bonus,
             FinancialTransactionType::Settlement => self::Adjustment,
         };
     }

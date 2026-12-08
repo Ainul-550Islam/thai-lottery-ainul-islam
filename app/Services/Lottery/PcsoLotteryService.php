@@ -4,10 +4,6 @@ declare(strict_types=1);
 
 namespace App\Services\Lottery;
 
-use App\Models\PcsoLotteryDraw;
-use App\Models\PcsoLotteryResult;
-use App\Models\PcsoLotteryResultVersion;
-
 /**
  * Unified PCSO Lottery Service Orchestrator.
  */
@@ -23,18 +19,35 @@ class PcsoLotteryService
     ) {
     }
 
-    public function latestResult(): ?PcsoLotteryResult
+    /**
+     * The lane's current public result, as the same projection every lane serves.
+     *
+     * @return array<string, mixed>
+     */
+    public function latestResult(): array
     {
-        return $this->results->latestResult();
+        return $this->results->currentResult();
     }
 
-    public function findDraw(string $drawReference): ?PcsoLotteryDraw
+    /**
+     * One draw's public result by its reference.
+     *
+     * @return array<string, mixed>
+     */
+    public function findDraw(string $drawReference): array
     {
-        return $this->results->findDraw($drawReference);
+        return $this->results->resultForReference($drawReference);
     }
 
-    public function archiveForYear(int $buddhistYear): array
+    /**
+     * One page of a year's history. The year is a Buddhist Era year; the lane's
+     * date service converts it, because it is the only place that does that
+     * arithmetic.
+     *
+     * @return array<string, mixed>
+     */
+    public function archiveForYear(int $buddhistYear, int $page = 1): array
     {
-        return $this->history->archiveForYear($buddhistYear);
+        return $this->history->historyForYear($this->dates->toGregorianYear($buddhistYear), $page);
     }
 }

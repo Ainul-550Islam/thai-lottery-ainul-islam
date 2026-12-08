@@ -53,13 +53,13 @@ final class ConversionPolicyService implements ConversionPolicyContract
         $user = User::query()->find($request->userId);
         $checks['user_exists'] = $user instanceof User;
         if (! $user) {
-            return ConversionPolicyDecisionData::deny(Reason::AccountRestricted, $checks);
+            return ConversionPolicyDecisionData::deny(Reason::AccountSuspended, $checks);
         }
         if ((bool) $this->config->get('conversions.gates.require_kyc', true) && $user->kycStatus() !== KycStatus::Verified) {
             return ConversionPolicyDecisionData::deny(Reason::KycNotVerified, $checks);
         }
         if (! $user->isActive()) {
-            return ConversionPolicyDecisionData::deny(Reason::AccountRestricted, $checks);
+            return ConversionPolicyDecisionData::deny(Reason::AccountSuspended, $checks);
         }
         if ((bool) $this->config->get('conversions.gates.block_if_self_excluded', true) && $user->isSelfExcluded()) {
             return ConversionPolicyDecisionData::deny(Reason::SelfExclusionActive, $checks);
