@@ -298,6 +298,40 @@ class WithdrawalKycGateService
             return ['verdict' => 'missing', 'anchor' => null, 'detention' => false];
         }
 
+        // INSIDE A CALLER'S TRANSACTION (added). WithdrawalApprovalService::markProcessing()
+        // runs this cliff-edge re-check on the payout path, and
+        // WithdrawalDisbursementService::disburse() calls markProcessing() inside its own
+        // DB::transaction(). gate() owns its transaction boundary and, by design, refuses to run
+        // nested (CODE_STATE_FORBIDS) — and the catch below turned that refusal into a
+        // "detained" verdict. Result: every withdrawal at or above the KYC threshold was reported as
+        // detained at the payout step even for a player whose identity IS verified, and the
+        // payout could never start.
+        //
+        // The question this method answers is only "may the payout proceed right now?", so inside
+        // a transaction it is answered READ-ONLY from exactly the same evidence rules gate()
+        // uses (isMandatoryFor + kycStandingFor + deriveAnchor). It writes nothing: a detention
+        // here makes the caller abort and roll back (the withdrawal stays Approved with its
+        // reservation intact, which is the documented "operator's explicit next act"), so there is
+        // nothing durable to stamp, and a pass was already stamped by gate() at approval time.
+        // Outside a transaction (VerifyWithdrawalKycJob on the queue) behaviour is unchanged.
+        if (DB::transactionLevel() > 0) {
+            if (! $this->isMandatoryFor($withdrawal)) {
+                return ['verdict' => 'below_threshold', 'anchor' => null, 'detention' => false];
+            }
+
+            $standing = $this->kycStandingFor((int) $withdrawal->user_id);
+
+            if ($standing['state'] === 'verified' && $standing['document'] instanceof KycDocument) {
+                return [
+                    'verdict' => 'passed',
+                    'anchor' => $this->deriveAnchor($withdrawal, $standing['document']),
+                    'detention' => false,
+                ];
+            }
+
+            return ['verdict' => 'detained', 'anchor' => null, 'detention' => true];
+        }
+
         try {
             return $this->gate($withdrawal);
         } catch (WithdrawalKycException) {

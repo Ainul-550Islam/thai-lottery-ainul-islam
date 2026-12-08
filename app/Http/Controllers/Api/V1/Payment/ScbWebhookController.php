@@ -27,6 +27,7 @@ class ScbWebhookController extends Controller
                 (string) $request->header('X-SCB-Signature', ''),
                 (string) $request->ip(),
                 $request->header('X-SCB-Timestamp') ?? $request->header('X-Timestamp'),
+                $request->getContent(),
             );
             $request->attributes->set('webhook.signature_verified', true);
             // A REVIEW-ONLY OUTCOME IS STILL A SUCCESSFULLY PROCESSED

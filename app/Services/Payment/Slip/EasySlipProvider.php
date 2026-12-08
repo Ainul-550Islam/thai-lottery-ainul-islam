@@ -202,6 +202,10 @@ final class EasySlipProvider implements SlipVerificationProviderInterface
         }
 
         $masked = ProviderAccountMask::lastFourIfExposed($receiverAccount);
+        // The bank's printed mask itself (e.g. "xxx-x-x6789-x"), mask-safe characters only. It is
+        // compared position by position against the operator's full account number by
+        // BankSlipVerificationService::receiverMatches(); it is never read as a suffix.
+        $maskPattern = ProviderAccountMask::patternOrEmpty($receiverAccount);
 
         return new SlipVerificationResult(
             transRef: $transRef,
@@ -220,11 +224,15 @@ final class EasySlipProvider implements SlipVerificationProviderInterface
                 'sending_bank' => substr($sendingBank, 0, 40),
                 'receiving_bank' => substr($receivingBank, 0, 40),
                 'receiver_account_masked' => $masked,
+                // Kept so that staff (and the go-live 1-baht test) can see exactly what the
+                // bank printed when a receiver check does not match.
+                'receiver_account_mask_pattern' => $maskPattern,
                 'duplicate' => $duplicate,
             ],
             valid: (bool) ($payload['success'] ?? false),
             duplicate: $duplicate,
             receivingBank: substr($receivingBank, 0, 80),
+            receiverAccountPattern: $maskPattern,
         );
     }
 

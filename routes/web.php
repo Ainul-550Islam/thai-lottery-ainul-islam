@@ -55,6 +55,7 @@ use App\Http\Controllers\Web\PlayerWebController;
 use App\Http\Controllers\Web\TotpMfaWebController;
 use App\Http\Controllers\Wallet\WalletConversionActionController;
 use App\Http\Controllers\Wallet\WalletConversionPageController;
+use App\Http\Controllers\Wallet\WalletCenterController;
 use App\Http\Controllers\Chat\ChatAdminController;
 use App\Http\Controllers\Chat\ChatAttachmentController;
 use App\Http\Controllers\Chat\ChatOperatorController;
@@ -235,6 +236,22 @@ Route::middleware(['auth', 'auth.session'])->group(function (): void {
     Route::get('/wallet/transfers/{reference}', [BalanceTransferController::class, 'show'])
         ->where('reference', '[A-Za-z0-9_-]{1,32}')
         ->name('player.transfer.show');
+
+    // Convert & Transfer Center: ten read-only pages (the hub is player.wallet.conversion). Money-moving actions
+    // still go through the conversion / transfer routes above and keep their own middleware. The pages add `active` (suspended
+    // accounts are refused) and `throttle:api` (the status page looks a reference up and the rate page may call the FX source).
+    Route::prefix('/wallet/center')->name('player.wallet.center.')->middleware(['active', 'throttle:api'])->group(function (): void {
+        Route::get('/wallets', [WalletCenterController::class, 'wallets'])->name('wallets');
+        Route::get('/bonus', [WalletCenterController::class, 'bonus'])->name('bonus');
+        Route::get('/conversion', [WalletCenterController::class, 'conversion'])->name('conversion');
+        Route::get('/exchange-rate', [WalletCenterController::class, 'exchangeRate'])->name('exchange-rate');
+        Route::get('/transfer', [WalletCenterController::class, 'transfer'])->name('transfer');
+        Route::get('/quick-transfer', [WalletCenterController::class, 'quickTransfer'])->name('quick-transfer');
+        Route::get('/history', [WalletCenterController::class, 'history'])->name('history');
+        Route::get('/status', [WalletCenterController::class, 'status'])->name('status');
+        Route::get('/limits', [WalletCenterController::class, 'limits'])->name('limits');
+        Route::get('/support', [WalletCenterController::class, 'support'])->name('support');
+    });
 
     Route::get('/deposit', [PlayerWebController::class, 'deposit'])->name('player.deposit');
     Route::get('/deposit/status/{deposit}', [PlayerWebController::class, 'depositStatus'])
@@ -1491,3 +1508,5 @@ Route::match(['get', 'post'], '/{legacyPath}', [LegacyRedirectController::class,
 
 
 
+
+require __DIR__ . '/funds-center.php';

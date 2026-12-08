@@ -151,7 +151,12 @@ final class ChunkedSettlementPreviewService
 
         $result = $this->simulation->publishedResultFor($draw);
 
+        // (Changed.) Eager-load what pricing a bet reads, exactly as RealPrizeSettlementService does for the
+        // real run (`with(['ticket', 'user'])`). Without it every bet lazy-loads its ticket: that is one extra
+        // query per bet in production, and outside production, where the app turns lazy loading off, it
+        // throws LazyLoadingViolationException on the first bet so the rehearsal can never run.
         $bets = Bet::query()
+            ->with(['ticket', 'user'])
             ->where('draw_id', (int) $preview->draw_id)
             ->whereNull('deleted_at')
             ->where('id', '>', $expectedCursor)
