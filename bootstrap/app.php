@@ -37,6 +37,27 @@ use Illuminate\Support\Facades\Log;
 use Symfony\Component\HttpKernel\Exception\HttpExceptionInterface;
 
 return Application::configure(basePath: dirname(__DIR__))
+    // ONE REGISTRATION PATH PER LISTENER (see App\Providers\EventServiceProvider).
+    //
+    // Application::configure() has already called withEvents(), which registers the
+    // framework's own event provider with discovery ON over the whole of app/Listeners.
+    // `shouldDiscoverEvents(): false` on App\Providers\EventServiceProvider only stops
+    // THAT provider from scanning; it does not stop this one. So every listener the
+    // $listen map names was also discovered from its typed handle() and registered a
+    // second time, and one event ran it twice (measured with event:list: 26 listener
+    // pairs; PublishConversionMetrics counted one ConversionRequested as 2, so the
+    // refusal-spike alert fired after 13 refusals instead of its configured 25).
+    //
+    // Discovery is therefore limited to the four directories whose listeners are NOT in
+    // the $listen map. Everything else is mapped there, once. A listener placed in a new
+    // directory is not picked up by magic: map it in the provider, and
+    // tests/Feature/Events/SingleRegistrationTest fails if it is registered twice or not at all.
+    ->withEvents(discover: [
+        dirname(__DIR__).'/app/Listeners/Analytics',
+        dirname(__DIR__).'/app/Listeners/Cashback',
+        dirname(__DIR__).'/app/Listeners/LotteryGames',
+        dirname(__DIR__).'/app/Listeners/Security',
+    ])
     ->withRouting(
         web: __DIR__.'/../routes/web.php',
         api: __DIR__.'/../routes/api.php',

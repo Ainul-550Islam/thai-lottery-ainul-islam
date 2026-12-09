@@ -72,8 +72,10 @@ class EventServiceProvider extends ServiceProvider
      */
     protected $listen = [
         // Prize claim lane: every approval (auto or human) lands one audit
-        // row. Discovery is disabled below — anything unlisted here never
-        // fires a listener.
+        // row. A listener is mapped here OR discovered, never both: discovery
+        // is limited in bootstrap/app.php to Listeners/{Analytics,Cashback,
+        // LotteryGames,Security}, so a listener in any other directory that is
+        // not named in this map never fires.
         PrizeClaimApproved::class => [
             RecordPrizeClaimAudit::class,
         ],
@@ -192,7 +194,7 @@ class EventServiceProvider extends ServiceProvider
 
     /**
      * Model observers. Registered here, explicitly, for the same reason
-     * discovery is disabled below: the publish side of the real-time lane
+     * listeners are mapped above: the publish side of the real-time lane
      * must be readable in one place. MoneyChainRealtimeObserver existed and
      * nothing attached it to a model, so every event it publishes was dead.
      *
@@ -214,6 +216,11 @@ class EventServiceProvider extends ServiceProvider
         $this->bridgeKycRowFactsToEvent();
     }
 
+    /**
+     * This provider does not scan for listeners. That is all this method says: the
+     * framework's own event provider, registered by Application::configure()->withEvents(),
+     * is a separate instance and does scan. Its scope is set in bootstrap/app.php.
+     */
     public function shouldDiscoverEvents(): bool
     {
         return false;
