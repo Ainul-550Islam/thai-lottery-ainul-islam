@@ -11,6 +11,7 @@ use App\Exceptions\FinancialException;
 use App\Models\PromoCoupon;
 use App\Models\PromoCouponRedemption;
 use App\Models\User;
+use App\Services\Compliance\RealMoneyGate;
 use App\Services\Wallet\WalletService;
 use App\Support\ResponsibleGamingGate;
 use Illuminate\Support\Carbon;
@@ -48,6 +49,11 @@ final class CouponRedemptionService
      */
     public function redeem(User $user, string $rawCode, ?string $ipAddress = null): PromoCouponRedemption
     {
+        // Deployment-wide real-money switch: checked before any lookup and before the coupon
+        // row is locked, so a closed deployment never credits a wallet. Both callers (the member
+        // web route and POST /api/v1/me/coupons/redeem) pass through here.
+        app(RealMoneyGate::class)->assertOpen('coupon_redemption');
+
         if (! (bool) config('conversion_tooling.coupons.enabled', true)) {
             throw FinancialException::withCode(
                 'coupons_disabled',

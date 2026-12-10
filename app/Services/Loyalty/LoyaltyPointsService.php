@@ -11,6 +11,7 @@ use App\Exceptions\FinancialException;
 use App\Models\LoyaltyPointLedger;
 use App\Models\LoyaltyRewardRedemption;
 use App\Models\User;
+use App\Services\Compliance\RealMoneyGate;
 use App\Services\Wallet\WalletService;
 use App\Support\ResponsibleGamingGate;
 use Illuminate\Database\Eloquent\Collection;
@@ -258,6 +259,11 @@ final class LoyaltyPointsService
         string $rewardKey,
         ?string $idempotencyKey = null,
     ): LoyaltyRewardRedemption {
+        // Deployment-wide real-money switch: checked before any lookup, so a closed deployment
+        // never credits the bonus wallet. Same rule as CouponRedemptionService::redeem() and
+        // CashbackClaimService::claim(): closed means nothing moves.
+        app(RealMoneyGate::class)->assertOpen('loyalty_redemption');
+
         if (! (bool) config('conversion_tooling.loyalty.enabled', true)) {
             throw FinancialException::withCode(
                 'loyalty_disabled',

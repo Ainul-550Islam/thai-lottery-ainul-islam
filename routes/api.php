@@ -17,6 +17,13 @@ use App\Http\Controllers\Api\V1\DashboardSummaryController;
 use App\Http\Controllers\Api\V1\LoginHistoryController;
 use App\Http\Controllers\Api\V1\ReferralCenterController;
 use App\Http\Controllers\Api\V1\RewardController;
+use App\Http\Controllers\Api\V1\AccountGradeHistoryController;
+use App\Http\Controllers\Api\V1\BettingAnalyticsController;
+use App\Http\Controllers\Api\V1\CouponController;
+use App\Http\Controllers\Api\V1\PushTokenController;
+use App\Http\Controllers\Api\V1\SupportCaseController;
+use App\Http\Controllers\Api\V1\TestimonialController;
+use App\Http\Controllers\Api\V1\WalletTransactionController;
 use App\Http\Controllers\Api\V1\BetAmendmentController;
 use App\Http\Controllers\Api\V1\BetCancellationController;
 use App\Http\Controllers\Api\V1\BetController;
@@ -55,6 +62,7 @@ use App\Http\Controllers\Api\V1\TicketProductController;
 use App\Http\Controllers\Api\V1\TicketVerificationController;
 use App\Http\Controllers\Api\V1\WalletController;
 use App\Http\Controllers\Api\V1\WalletConversionController;
+use App\Http\Controllers\Api\V1\ExchangeRateController;
 use App\Http\Controllers\Api\V1\WeeklyLotteryController;
 use App\Http\Controllers\Api\V1\WithdrawalController;
 use App\Http\Controllers\Auth\TotpMfaController;
@@ -329,6 +337,7 @@ Route::middleware(['throttle:glo.public'])->group(function (): void {
             ->middleware(['adult', 'legal.current'])
             ->name('api.v1.player.dashboard.wagers.cancel');
         Route::get('/v1/wallet/summary', [WalletController::class, 'show'])->name('api.v1.wallet.summary');
+        Route::get('/v1/wallet/exchange-rates', [ExchangeRateController::class, 'index'])->name('api.v1.wallet.exchange-rates');
         Route::post('/v1/wallet/deposit', [DepositController::class, 'store'])
             ->middleware(['throttle:deposit', 'adult', 'legal.current'])
             ->name('api.v1.wallet.deposit');
@@ -604,6 +613,14 @@ Route::prefix('v1')
         Route::post('/prize-verification', [PrizeVerificationController::class, 'verify'])
             ->middleware('throttle:ticket-verification')
             ->name('prize-verification.verify');
+
+        // Universal latest-result lookup across the public lanes (national,
+        // weekly, bingo|mega, pcso). Public and read-only: it serves the same
+        // projection the per-lane result pages render.
+        Route::get('/results/{lane}/latest', [\App\Http\Controllers\Api\V1\ResultController::class, 'latest'])
+            ->where('lane', '[A-Za-z]{3,16}')
+            ->middleware('throttle:api')
+            ->name('results.latest');
     });
 
 Route::prefix('v1')
@@ -630,6 +647,16 @@ Route::prefix('v1')
         Route::post('/bets/permutations/purchase', [BulkBetController::class, 'purchasePermutation'])
             ->middleware(['throttle:bet', 'adult', 'legal.current'])
             ->name('bets.permutations.purchase');
+
+        // POS terminal sale: an agent issues lottery tickets for walk-in
+        // customers. It runs the same bulk-bet pipeline as /bets/purchase-bulk,
+        // so it carries the same money-rule middleware and limiter. The caller
+        // must own an active agent account (verified in the service, never
+        // trusted from the payload) and every sale needs an idempotency_key, so
+        // a terminal retry replays the sale instead of charging twice.
+        Route::post('/agent/pos/tickets', [\App\Http\Controllers\Api\V1\Agent\AgentPosController::class, 'issue'])
+            ->middleware(['throttle:bet', 'adult', 'legal.current'])
+            ->name('agent.pos.issue');
 
         // Cancellation and amendment of the caller's own bet. The {bet}
         // identifier carries the same conservative constraint as the read
@@ -773,6 +800,61 @@ Route::prefix('v1')
             ->name('me.referral-center.payout-requests.store');
 
         Route::get('/me/dashboard-summary', [DashboardSummaryController::class, 'show'])->name('me.dashboard.summary');
+
+        // Mobile-app parity batch. Member self-service endpoints that existed only
+        // on the session-authenticated web surface (or not at all) and are now
+        // reachable with a token. All of them are self-scoped to the token owner.
+        // GET  /account/grade/history                    POST /account/grade/refresh
+        // GET  /wallet/transactions/{transaction}
+        // GET  /me/analytics/betting
+        // GET  /me/support/cases                         POST /me/support/cases
+        // GET  /me/support/cases/{reference}             POST /me/support/cases/{reference}/reply
+        // POST /me/push-tokens                           POST /me/push-tokens/revoke
+        // GET  /me/coupons                               POST /me/coupons/redeem
+        // POST /me/testimonials
+        // Unnamed throttles carry a prefix so each feature keeps its own counter;
+        // without one, every "throttle:N,M" route of a member shares a single bucket.
+        // The {reference} constraint is the web portal's own ([A-Za-z0-9_-]{1,120}).
+        Route::get('/account/grade/history', [AccountGradeHistoryController::class, 'index'])
+            ->middleware('throttle:account-grade')
+            ->name('account.grade.history');
+        Route::post('/account/grade/refresh', [AccountGradeHistoryController::class, 'refresh'])
+            ->middleware('throttle:account-grade')
+            ->name('account.grade.refresh');
+
+        Route::get('/wallet/transactions/{transaction}', [WalletTransactionController::class, 'show'])
+            ->where('transaction', '[A-Za-z0-9_.:\-]{1,64}')
+            ->name('wallet.transactions.show');
+
+        Route::get('/me/analytics/betting', [BettingAnalyticsController::class, 'show'])->name('me.analytics.betting');
+
+        Route::get('/me/support/cases', [SupportCaseController::class, 'index'])->name('me.support.cases.index');
+        Route::post('/me/support/cases', [SupportCaseController::class, 'store'])
+            ->middleware('throttle:6,1,support-write')
+            ->name('me.support.cases.store');
+        Route::get('/me/support/cases/{reference}', [SupportCaseController::class, 'show'])
+            ->where('reference', '[A-Za-z0-9_-]{1,120}')
+            ->name('me.support.cases.show');
+        Route::post('/me/support/cases/{reference}/reply', [SupportCaseController::class, 'reply'])
+            ->where('reference', '[A-Za-z0-9_-]{1,120}')
+            ->middleware('throttle:6,1,support-write')
+            ->name('me.support.cases.reply');
+
+        Route::post('/me/push-tokens', [PushTokenController::class, 'store'])
+            ->middleware('throttle:20,1,push-token')
+            ->name('me.push-tokens.store');
+        Route::post('/me/push-tokens/revoke', [PushTokenController::class, 'revoke'])
+            ->middleware('throttle:20,1,push-token')
+            ->name('me.push-tokens.revoke');
+
+        Route::get('/me/coupons', [CouponController::class, 'index'])->name('me.coupons.index');
+        Route::post('/me/coupons/redeem', [CouponController::class, 'redeem'])
+            ->middleware(['throttle:10,1,coupon-redeem', 'adult', 'legal.current'])
+            ->name('me.coupons.redeem');
+
+        Route::post('/me/testimonials', [TestimonialController::class, 'store'])
+            ->middleware('throttle:5,1,testimonial-submit')
+            ->name('me.testimonials.store');
 
         // Profile and password.
         Route::get('/profile', [ProfileController::class, 'show'])->name('profile.show');
@@ -1028,6 +1110,34 @@ Route::prefix('v1')
             ->middleware(['adult', 'legal.current', 'conversion.idempotency', 'throttle:wallet-conversion-admin'])
             ->name('reverse');
     });
+
+// Convert & Transfer Center: the transfer JSON API. Same BalanceTransferController as the web player.transfer.* routes,
+// mounted like the wallet-conversion API above (auth:sanctum + active + throttle:api) with the web routes' per-route
+// middleware. ForceJsonResponse makes `index` answer JSON for any client (that action is content-negotiated); the panel names its
+// endpoints with the web routes, so UseApiUrlsInTransferPanel swaps those four URLs for the API ones.
+Route::prefix('v1')
+    ->name('api.v1.wallet.transfers.')
+    ->middleware(['auth:sanctum', 'active', 'throttle:api', \App\Http\Middleware\ForceJsonResponse::class, \App\Http\Middleware\UseApiUrlsInTransferPanel::class])
+    ->group(function (): void {
+        Route::get('/wallet/transfers/panel', [\App\Http\Controllers\Transfer\BalanceTransferController::class, 'panel'])
+            ->name('panel');
+        Route::post('/wallet/transfers/quote', [\App\Http\Controllers\Transfer\BalanceTransferController::class, 'quote'])
+            ->middleware('throttle:financial-critical')
+            ->name('quote');
+        Route::post('/wallet/transfers', [\App\Http\Controllers\Transfer\BalanceTransferController::class, 'store'])
+            ->middleware(['adult', 'legal.current', 'throttle:financial-critical'])
+            ->name('store');
+        Route::get('/wallet/transfers', [\App\Http\Controllers\Transfer\BalanceTransferController::class, 'index'])
+            ->name('index');
+        Route::get('/wallet/transfers/{reference}', [\App\Http\Controllers\Transfer\BalanceTransferController::class, 'show'])
+            ->where('reference', '[A-Za-z0-9_-]{1,32}')
+            ->name('show');
+    });
+
+// Convert & Transfer Center: the member's conversion limits, usage and fees as JSON (the "Limits & Fees" page data). Read-only.
+Route::middleware(['auth:sanctum', 'active', 'throttle:api'])
+    ->get('/v1/wallet/conversion-limits', [\App\Http\Controllers\Api\V1\WalletLimitsController::class, 'show'])
+    ->name('api.v1.wallet.conversion-limits');
 
 Route::prefix('v1/deposits')
     ->name('api.v1.deposits.')
