@@ -23,8 +23,11 @@ use Tests\Support\LotteryGames\GameLaneTestCase;
  * cannot be named.
  *
  * WHY THE MOST IMPORTANT TEST IN THIS FILE IS THE ONE WHERE NOTHING HAPPENS
- * The Batch-1 free-bet voucher lane (issuance, expiry, consumption, reversal) does not
- * exist on this deployment. The tempting implementation is to accept
+ * No free-bet voucher PROVIDER is installed on this deployment. The voucher store exists
+ * (App\Services\Rewards\FreeBetVoucherService issues, validates, consumes and expires
+ * vouchers), but nothing implements FreeBetVoucherProvider to bridge it to this lane, and
+ * its consume() takes an already-placed Bet and moves no money. The tempting
+ * implementation is to accept
  * funding_source=free_bet, record a bet, and move on - the player gets a slip, the
  * screen looks right, and the operator has booked a liability that no money and no
  * voucher stands behind. Rule §0.6 makes that the one thing the lane may not do. So the

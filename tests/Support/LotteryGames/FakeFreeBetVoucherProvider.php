@@ -8,8 +8,10 @@ use App\Contracts\LotteryGames\FreeBetVoucherProvider;
 use App\Exceptions\LotteryGameException;
 
 /**
- * A stand-in for the Batch-1 free-bet voucher lane, which does not exist on this
- * deployment.
+ * A stand-in for the Batch-1 free-bet voucher lane as THIS lane needs it: a provider.
+ * The voucher store itself exists on this deployment (App\Services\Rewards\
+ * FreeBetVoucherService issues, validates, consumes and expires vouchers), but nothing
+ * implements FreeBetVoucherProvider to bridge it to this lane.
  *
  * WHY A FAKE IS THE ONLY WAY TO TEST THIS SEAM
  * App\Services\LotteryGames\FreeBetFundingAdapter resolves its provider from

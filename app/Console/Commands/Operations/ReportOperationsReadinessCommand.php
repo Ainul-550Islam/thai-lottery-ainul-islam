@@ -25,7 +25,8 @@ final class ReportOperationsReadinessCommand extends Command
 {
     protected $signature = 'operations:readiness-report
         {--lanes : Only the provider lanes}
-        {--schedule : Only the schedule coverage}';
+        {--schedule : Only the schedule coverage}
+        {--all : List every unscheduled command, not only the first 40}';
 
     protected $description = 'Report which provider lanes are configured and which application commands are scheduled';
 
@@ -104,8 +105,16 @@ final class ReportOperationsReadinessCommand extends Command
         $this->line('scheduled: '.($report['scheduled'] === [] ? '—' : implode(', ', $report['scheduled'])));
         $this->line('unscheduled application commands: '.count($report['unscheduled']));
 
-        foreach (array_slice($report['unscheduled'], 0, 40) as $command) {
+        // The count above is always the full count. The list is capped at 40 so a default run stays
+        // readable; `--all` prints every name (the decision "which of these belongs in cron" needs them all).
+        $listed = (bool) $this->option('all') ? $report['unscheduled'] : array_slice($report['unscheduled'], 0, 40);
+
+        foreach ($listed as $command) {
             $this->line('  · '.$command);
+        }
+
+        if (count($listed) < count($report['unscheduled'])) {
+            $this->line('  … '.(count($report['unscheduled']) - count($listed)).' more (run with --all to list them)');
         }
 
         if ($report['required_but_missing'] !== []) {

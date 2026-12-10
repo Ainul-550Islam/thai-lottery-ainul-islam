@@ -15,10 +15,11 @@ use Illuminate\Contracts\Config\Repository as ConfigRepository;
  * The voucher lifecycle — issuance, expiry, consumption, reversal — belongs to
  * Batch 1's wallet lane. This batch may SPEND a voucher and must give it back when a
  * placement fails, and it must keep working identically on a deployment where that
- * lane does not exist. On THIS deployment it does not exist: config
- * 'lottery_games.funding.free_bet_provider' is NULL, there is no
- * FreeBetVoucherService in app/, and therefore every free-bet placement is refused
- * with game_funding_unavailable.
+ * lane does not exist. On THIS deployment the voucher store exists
+ * (App\Services\Rewards\FreeBetVoucherService issues, validates, consumes and expires
+ * vouchers) but nothing in app/ implements FreeBetVoucherProvider to bridge it to this
+ * adapter: config 'lottery_games.funding.free_bet_provider' is NULL, and therefore every
+ * free-bet placement is refused with game_funding_unavailable.
  *
  * THAT REFUSAL IS THE FEATURE
  * The alternative — accepting funding_source=free_bet and moving no money — would

@@ -176,9 +176,12 @@ final class BetSlipConfirmationService
         int $index,
         Carbon $now,
     ): array {
-        // The draft cannot fund anything other than the wallet. There is no
-        // free-bet store in this codebase; a slip item that asks for one is
-        // refused rather than silently charged to the wallet.
+        // The draft cannot fund anything other than the wallet. A free-bet voucher store
+        // does exist (App\Services\Rewards\FreeBetVoucherService issues, validates,
+        // consumes and expires vouchers) but nothing implements FreeBetVoucherProvider to
+        // bridge it to the purchase path, and config 'lottery_games.funding.free_bet_provider'
+        // is null. A slip item that asks for a free bet is refused rather than silently
+        // charged to the wallet.
         if ($item->requiresFundingAdapter()) {
             throw new BetSlipRefused(
                 'funding_source_unavailable',

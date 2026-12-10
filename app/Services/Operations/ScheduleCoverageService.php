@@ -145,10 +145,16 @@ final class ScheduleCoverageService
     /**
      * Pull the command name out of a schedule event's command string, which
      * arrives shaped like `'/usr/bin/php' 'artisan' lottery:tick --open`.
+     *
+     * The namespace segment may contain hyphens and underscores, as `bet-slips:expire`,
+     * `stripe-followups:sweep` and `lottery-games:*` do. The pattern used to allow only
+     * letters and digits there, so those commands were scheduled but never recognised
+     * and were reported as unscheduled (measured against the real schedule:list: 18
+     * artisan commands scheduled, 16 recognised).
      */
     private function commandName(string $command): string
     {
-        if (preg_match('/(?:^|\s)([a-z][a-z0-9]*(?::[a-z0-9\-_]+)+)(?:\s|$)/i', $command, $matches) === 1) {
+        if (preg_match('/(?:^|\s)([a-z][a-z0-9_\-]*(?::[a-z0-9\-_]+)+)(?:\s|$)/i', $command, $matches) === 1) {
             return $matches[1];
         }
 

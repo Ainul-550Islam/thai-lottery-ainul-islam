@@ -160,6 +160,32 @@ final class ConversionTracker
     }
 
     /**
+     * A model attribute as the plain string this class's signatures take.
+     *
+     * Eloquent returns an enum for a casted column (Bet/Deposit/Withdrawal `currency`,
+     * Deposit/Withdrawal `method`), and (string) on an enum throws an Error. The three
+     * Track*Conversion listeners cast directly and catch Throwable, so that Error was
+     * swallowed and no conversion ever got past them: with analytics switched on, a bet,
+     * a confirmed deposit and a withdrawal produced zero queued jobs. Reading the
+     * backing value here is the one place that rule is written down.
+     *
+     * Anything that is not a scalar, an enum or a Stringable becomes '' rather than
+     * throwing, so a missing attribute drops one dimension and not the conversion.
+     */
+    public static function text(mixed $value): string
+    {
+        if ($value instanceof \BackedEnum) {
+            return (string) $value->value;
+        }
+
+        if (is_scalar($value) || $value instanceof \Stringable) {
+            return (string) $value;
+        }
+
+        return '';
+    }
+
+    /**
      * Pseudonymise a player id for outbound use.
      *
      * A raw player id is personal data under both the PDPA and the GDPR:

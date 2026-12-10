@@ -150,6 +150,24 @@ final class OperationsReadinessReportTest extends TestCase
     }
 
     #[Test]
+    public function a_hyphenated_namespace_is_still_recognised_as_scheduled(): void
+    {
+        // bet-slips:expire and stripe-followups:sweep are on the real schedule. The old
+        // pattern allowed no hyphen before the colon, so the report listed them as
+        // unscheduled and under-counted coverage.
+        $schedule = new Schedule;
+        $schedule->command('bet-slips:expire')->hourly();
+        $schedule->command('stripe-followups:sweep --limit=50')->everyFiveMinutes();
+        $schedule->command('lottery-games:rules:import --dry-run')->daily();
+        $schedule->command('glo:fetch-official')->daily();
+
+        $this->assertSame(
+            ['bet-slips:expire', 'glo:fetch-official', 'lottery-games:rules:import', 'stripe-followups:sweep'],
+            (new ScheduleCoverageService($schedule))->scheduledCommands(),
+        );
+    }
+
+    #[Test]
     public function the_real_schedule_runs_lottery_tick(): void
     {
         // Read through the product's own entry point, so the answer does not
@@ -226,5 +244,39 @@ final class OperationsReadinessReportTest extends TestCase
         $this->artisan('operations:readiness-report', ['--lanes' => true])
             ->expectsOutputToContain('Provider lanes')
             ->assertExitCode(1);
+    }
+
+    #[Test]
+    public function the_unscheduled_list_is_capped_by_default_and_complete_with_all(): void
+    {
+        // Both runs go through the command itself. It boots the console kernel, which rebinds the
+        // Schedule singleton; reading ScheduleCoverageService directly from a test process before
+        // that sees a different, emptier schedule (the same trap the service documents), so its
+        // numbers would not match what the command prints.
+        $parse = static function (string $output): array {
+            preg_match('/unscheduled application commands: (\d+)/', $output, $count);
+            preg_match_all('/^\s*· (\S+)\s*$/m', $output, $names);
+
+            return [(int) ($count[1] ?? -1), $names[1]];
+        };
+
+        Artisan::call('operations:readiness-report', ['--schedule' => true, '--all' => true]);
+        $fullOutput = Artisan::output();
+        [$total, $all] = $parse($fullOutput);
+
+        if ($total <= 40) {
+            $this->markTestSkipped('40 or fewer unscheduled commands in this tree: the display cap is never reached.');
+        }
+
+        $this->assertCount($total, $all, '--all lists every unscheduled command the header counts');
+        $this->assertStringNotContainsString('more (run with --all', $fullOutput);
+
+        Artisan::call('operations:readiness-report', ['--schedule' => true]);
+        $cappedOutput = Artisan::output();
+        [$cappedTotal, $capped] = $parse($cappedOutput);
+
+        $this->assertSame($total, $cappedTotal, 'the count is always the full count');
+        $this->assertSame(array_slice($all, 0, 40), $capped, 'the default list is the first 40 of the full list, in order');
+        $this->assertStringContainsString('… '.($total - 40).' more (run with --all to list them)', $cappedOutput);
     }
 }

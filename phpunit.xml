@@ -36,6 +36,9 @@
         <env name="FINANCE_MAX_DEPOSIT" value="500000.00" force="true"/>
         <env name="FINANCE_MIN_DEPOSIT" value="50.00" force="true"/>
         <env name="APP_ENV" value="testing"/>
+        <!-- The suite never emits marketing analytics unless a test switches it on and fakes the HTTP client:
+             a developer .env with real GA4 ids must not be able to send test conversions to a live property. -->
+        <env name="ANALYTICS_ENABLED" value="false" force="true"/>
         <env name="CONVERSION_ENABLED" value="true"/>
         <env name="CONVERSION_CASH_TO_WIN_ENABLED" value="true"/>
         <env name="CONVERSION_WIN_TO_CASH_ENABLED" value="true"/>

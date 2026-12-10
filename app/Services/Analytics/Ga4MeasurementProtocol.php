@@ -92,13 +92,32 @@ final class Ga4MeasurementProtocol
         } catch (Throwable $e) {
             // Connection refused, DNS failure, timeout: all expected at some
             // point, none of them actionable by the queue.
+            //
+            // The Measurement Protocol authenticates with an `api_secret` QUERY parameter, and
+            // Guzzle/cURL exception messages end with " for <the full request URL>". Logging the raw
+            // message therefore wrote the secret into the application log on every outage
+            // (tests/Poc/Ga4ChainWeaknessPocTest, P1). The secret is removed before anything is logged.
             Log::warning('analytics.ga4.unreachable', [
                 'event' => $event->name(),
-                'error' => $e->getMessage(),
+                'exception' => $e::class,
+                'error' => $this->redact($e->getMessage(), $apiSecret),
             ]);
 
             return false;
         }
+    }
+
+    /**
+     * Remove the API secret from text that may embed the request URL.
+     *
+     * Covers the raw value, its two URL-encodings (http_build_query uses RFC 1738, rawurlencode RFC 3986)
+     * and, as a second net, any `api_secret=` query value whatever its encoding.
+     */
+    private function redact(string $message, string $apiSecret): string
+    {
+        $message = str_replace([$apiSecret, rawurlencode($apiSecret), urlencode($apiSecret)], '[redacted]', $message);
+
+        return (string) preg_replace('/(api_secret=)[^&\s)"\']*/i', '$1[redacted]', $message);
     }
 
     /**

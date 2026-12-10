@@ -158,4 +158,28 @@ return [
         'hosted_domain' => env('GOOGLE_HOSTED_DOMAIN'),    // optional: restrict to one Workspace domain
     ],
 
+    /*
+     * Marketing analytics (D3).
+     *
+     * This block did not exist: resources/views/components/analytics/head.blade.php,
+     * App\Services\Analytics\ConversionTracker and Ga4MeasurementProtocol all read
+     * config('services.analytics.*'), and the env names their comments tell an
+     * operator to set (GA4_MEASUREMENT_ID, GTM_CONTAINER_ID) were read by nothing,
+     * so no value an operator could set ever reached them.
+     *
+     * One master switch, default OFF. Neither the browser tag nor the server-side
+     * conversions emit anything until ANALYTICS_ENABLED is true AND the ids they
+     * need are filled in.
+     */
+    'analytics' => [
+        'enabled' => (bool) env('ANALYTICS_ENABLED', false),
+        'ga4_measurement_id' => env('GA4_MEASUREMENT_ID'),          // G-XXXXXXXXXX
+        'ga4_api_secret' => env('GA4_API_SECRET'),                  // Measurement Protocol secret, server-side only, never rendered
+        'gtm_container_id' => env('GTM_CONTAINER_ID'),              // GTM-XXXXXXX; wins over gtag when both are set
+        'meta_pixel_id' => env('META_PIXEL_ID'),
+        'identity_salt' => env('ANALYTICS_IDENTITY_SALT'),          // HMAC key for player_ref; unset means no player_ref is sent
+        'respect_consent' => (bool) env('ANALYTICS_RESPECT_CONSENT', true),
+        'timeout_seconds' => (int) env('GA4_TIMEOUT_SECONDS', 3),
+    ],
+
 ];

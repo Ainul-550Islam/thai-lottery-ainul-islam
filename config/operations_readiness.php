@@ -54,13 +54,15 @@ return [
         ],
         'payment.promptpay' => [
             'switch' => 'payment.gateways.promptpay.enabled',
+            // merchant_id, not "target": config/payment.php, .env*, PromptPayGateway and the preflight checks all use
+            // merchant_id; "target" is defined nowhere, so declaring it made this lane read LANE_NOT_DECLARED forever.
             'credentials' => [
-                'payment.gateways.promptpay.target',
+                'payment.gateways.promptpay.merchant_id',
                 'payment.gateways.promptpay.webhook_secret',
             ],
             'declared' => [
                 'payment.gateways.promptpay.enabled',
-                'payment.gateways.promptpay.target',
+                'payment.gateways.promptpay.merchant_id',
             ],
             'note' => 'PromptPay QR. The inbound driver is not built, so enabling the switch changes nothing until it is.',
         ],

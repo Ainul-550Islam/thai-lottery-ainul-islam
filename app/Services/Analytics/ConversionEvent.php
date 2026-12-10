@@ -71,8 +71,8 @@ final class ConversionEvent
         'value',           // money, 2dp
         'currency',        // ISO-4217, allowlisted below
         'transaction_id',  // our own opaque reference, never a bank reference
-        'method',          // payment rail: bkash / nagad / bank / card
-        'lane',            // lottery lane: national / weekly / bingo / pcso
+        'method',          // payment rail: PaymentMethod value (stripe / bkash / nagad / crypto / bank_transfer / manual / promptpay), plus legacy bank / card / wallet
+        'lane',            // lottery draw type: DrawType value (2d / 3d / tod / run), as sent by TrackBetConversion::lane()
         'player_ref',      // HMAC of the player id; pseudonymous, never raw
         'engagement_time_msec',
         'session_id',
@@ -81,8 +81,21 @@ final class ConversionEvent
     /** Currencies this product actually settles in. */
     private const ALLOWED_CURRENCIES = ['THB', 'BDT', 'USD'];
 
-    /** Payment rails, named to match config/payment.php rather than free text. */
-    private const ALLOWED_METHODS = ['bkash', 'nagad', 'bank', 'card', 'wallet'];
+    /**
+     * Payment rails, named to match config/payment.php rather than free text.
+     *
+     * This list used to hold only bkash / nagad / bank / card / wallet, which are not the
+     * names the application uses: a Thai deposit arrives as `bank_transfer` or `promptpay`
+     * and was silently dropped, so the `method` dimension survived for two of the seven
+     * rails. The values below are PaymentMethod's own, so nothing but a rail name can pass;
+     * tests/Feature/Analytics/ConversionChainTest fails if a new PaymentMethod case is added
+     * without being listed here. `bank`, `card` and `wallet` stay for callers that already
+     * send them.
+     */
+    private const ALLOWED_METHODS = [
+        'stripe', 'bkash', 'nagad', 'crypto', 'bank_transfer', 'manual', 'promptpay',
+        'bank', 'card', 'wallet',
+    ];
 
     private const MAX_PARAM_LENGTH = 100;
 

@@ -50,10 +50,15 @@ final class TrackBetConversion implements ShouldQueue
         try {
             $bet = $event->bet;
 
+            // Read through ConversionTracker::text(): `currency` is a Currency enum on the
+            // model, and (string) on an enum throws an Error. This catch-all swallowed it,
+            // so until this was measured (tests/Feature/Analytics/ConversionChainTest) no
+            // bet conversion ever reached the tracker. The reference is `bet_number`; the
+            // model has no `reference` attribute.
             $this->tracker->betPlaced(
                 stake: (float) $bet->stake_amount,
-                currency: (string) $bet->currency,
-                reference: (string) $bet->reference,
+                currency: ConversionTracker::text($bet->currency),
+                reference: ConversionTracker::text($bet->bet_number),
                 lane: $this->lane($bet),
                 playerRef: $this->tracker->playerRef($bet->user_id),
             );
@@ -81,8 +86,10 @@ final class TrackBetConversion implements ShouldQueue
             $related = $bet->$relation;
 
             foreach (['lane', 'slug', 'code', 'type'] as $attribute) {
-                $value = $related->$attribute ?? null;
-                if (is_string($value) && $value !== '') {
+                // `Draw::$type` is a DrawType enum (2d / 3d / tod / run), which the old
+                // is_string() test rejected, so the lane was always dropped.
+                $value = ConversionTracker::text($related->$attribute ?? null);
+                if ($value !== '') {
                     return strtolower($value);
                 }
             }

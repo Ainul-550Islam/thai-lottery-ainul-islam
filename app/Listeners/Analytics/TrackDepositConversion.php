@@ -75,11 +75,14 @@ final class TrackDepositConversion implements ShouldQueue
                 ->whereIn('status', [DepositStatus::Confirmed->value])
                 ->exists();
 
+            // `currency` and `method` are enums on the model and the reference column is
+            // `reference_number`; see TrackBetConversion for why the old (string) casts
+            // never got as far as the tracker.
             $this->tracker->deposit(
                 amount: (float) $deposit->amount,
-                currency: (string) $deposit->currency,
-                reference: (string) $deposit->reference,
-                method: (string) $deposit->method,
+                currency: ConversionTracker::text($deposit->currency),
+                reference: ConversionTracker::text($deposit->reference_number),
+                method: ConversionTracker::text($deposit->method),
                 first: $first,
                 playerRef: $this->tracker->playerRef($deposit->user_id),
             );
