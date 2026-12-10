@@ -18,6 +18,7 @@ use App\Services\Finance\WalletHoldService;
 use App\Services\Finance\WalletService;
 use Carbon\CarbonInterface;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Carbon;
 
 final class ReferralCenterService
@@ -90,8 +91,7 @@ final class ReferralCenterService
         $pointInTime = $now !== null ? Carbon::instance($now->toDateTime()) : Carbon::now();
         $currency = Currency::from(strtoupper((string) config('rewards.currency', 'THB')));
 
-        /** @var Agent|null $agent */
-        $agent = Agent::query()->where('user_id', $member->getKey())->first();
+        $agent = $this->agentFor($member);
 
         $referralCode = $agent instanceof Agent
             ? (string) $agent->agent_code
@@ -116,7 +116,7 @@ final class ReferralCenterService
             $totalReferrals = max((int) $agent->total_referrals, count($referredIds));
 
             if ($referredIds !== []) {
-                $activeWindowDays = max(1, (int) config('rewards.referral.active_window_days', 30));
+                $activeWindowDays = $this->activeWindowDays();
                 $activeCutoff = $pointInTime->copy()->subDays($activeWindowDays);
 
                 $activeReferrals = Bet::query()
@@ -176,6 +176,9 @@ final class ReferralCenterService
     }
 
     /**
+     * `$search` narrows the list to this member's own referrals whose username contains it (the caller strips LIKE
+     * wildcards); `$page` pins the page instead of reading it from the current request.
+     *
      * @return array{
      *     items: list<array{
      *         masked_username: string,
@@ -186,15 +189,19 @@ final class ReferralCenterService
      *     pagination: array{current_page: int, per_page: int, total: int, last_page: int}
      * }
      */
-    public function teamFor(User $member, int $perPage = 20, ?CarbonInterface $now = null): array
-    {
+    public function teamFor(
+        User $member,
+        int $perPage = 20,
+        ?CarbonInterface $now = null,
+        ?string $search = null,
+        ?int $page = null,
+    ): array {
         $pointInTime = $now !== null ? Carbon::instance($now->toDateTime()) : Carbon::now();
         $defaultPerPage = max(1, (int) config('rewards.referral.team_per_page', 20));
         $maxPerPage = max($defaultPerPage, (int) config('rewards.referral.max_team_per_page', 100));
         $resolvedPerPage = max(1, min($maxPerPage, $perPage > 0 ? $perPage : $defaultPerPage));
 
-        /** @var Agent|null $agent */
-        $agent = Agent::query()->where('user_id', $member->getKey())->first();
+        $agent = $this->agentFor($member);
 
         if (! $agent instanceof Agent) {
             return [
@@ -208,13 +215,18 @@ final class ReferralCenterService
             ];
         }
 
-        /** @var LengthAwarePaginator<User> $paginator */
-        $paginator = User::query()
-            ->where('preferences->referred_by_agent_id', $agent->getKey())
-            ->orderByDesc('id')
-            ->paginate($resolvedPerPage);
+        $needle = $search !== null ? trim($search) : '';
 
-        $activeWindowDays = max(1, (int) config('rewards.referral.active_window_days', 30));
+        /** @var LengthAwarePaginator<User> $paginator */
+        $paginator = $this->referredMembers($agent)
+            ->when(
+                $needle !== '',
+                static fn (Builder $query): Builder => $query->where('username', 'like', '%'.$needle.'%'),
+            )
+            ->orderByDesc('id')
+            ->paginate($resolvedPerPage, ['*'], 'page', $page);
+
+        $activeWindowDays = $this->activeWindowDays();
         $activeCutoff = $pointInTime->copy()->subDays($activeWindowDays);
 
         /** @var list<User> $members */
@@ -283,6 +295,75 @@ final class ReferralCenterService
         ];
     }
 
+    /**
+     * Days without a bet after which a referred member stops counting as active. The one place that window is read:
+     * the overview, the team list and the pages all ask here.
+     */
+    public function activeWindowDays(): int
+    {
+        return max(1, (int) config('rewards.referral.active_window_days', 30));
+    }
+
+    /**
+     * The agent profile of this member, or null when the member is not enrolled as an agent. The one place that
+     * decides "whose referral data is this": it is always the signed-in member's own agent row.
+     */
+    public function agentFor(User $member): ?Agent
+    {
+        /** @var Agent|null $agent */
+        $agent = Agent::query()->where('user_id', $member->getKey())->first();
+
+        return $agent;
+    }
+
+    /**
+     * The members this agent referred: users whose preferences.referred_by_agent_id is the agent (the rule
+     * AgentReferralService::attributeUser() writes).
+     *
+     * @return Builder<User>
+     */
+    public function referredMembers(Agent $agent): Builder
+    {
+        return User::query()->where('preferences->referred_by_agent_id', $agent->getKey());
+    }
+
+    /**
+     * The agent's commissions that still count: every row except cancelled and reversed ones.
+     *
+     * @return Builder<AgentCommission>
+     */
+    public function liveCommissions(Agent $agent): Builder
+    {
+        return AgentCommission::query()
+            ->where('agent_id', $agent->getKey())
+            ->whereNotIn('status', [
+                CommissionStatus::Cancelled->value,
+                CommissionStatus::Reversed->value,
+            ]);
+    }
+
+    /**
+     * Commission earned per calendar day from `$from` on, as decimal strings keyed Y-m-d (days without a
+     * commission are absent). Grouped in the database, so a long period does not load every row.
+     *
+     * @return array<string, string>
+     */
+    public function earningsByDay(Agent $agent, CarbonInterface $from): array
+    {
+        $rows = $this->liveCommissions($agent)
+            ->where('created_at', '>=', $from)
+            ->selectRaw('DATE(created_at) AS earned_day, SUM(commission_amount) AS earned_total')
+            ->groupByRaw('DATE(created_at)')
+            ->pluck('earned_total', 'earned_day');
+
+        $totals = [];
+        foreach ($rows as $day => $total) {
+            $totals[(string) $day] = $this->decimalText($total);
+        }
+
+        return $totals;
+    }
+
     public function maskUsername(string $raw): string
     {
         $trimmed = trim($raw);
@@ -299,6 +380,17 @@ final class ReferralCenterService
         return mb_substr($trimmed, 0, 2).'***'.mb_substr($trimmed, -2);
     }
 
+    /**
+     * A database SUM as a bcmath-safe decimal string with two decimals. MySQL returns an exact DECIMAL string; a
+     * driver that answers with an int or float is read through its text form and anything else counts as zero.
+     */
+    private function decimalText(mixed $value): string
+    {
+        $text = is_string($value) ? trim($value) : (is_int($value) || is_float($value) ? (string) $value : '0');
+
+        return preg_match('/^-?\d+(\.\d+)?$/', $text) === 1 ? bcadd($text, '0.00', 2) : '0.00';
+    }
+
     private function resolveCommissionRatePercent(?Agent $agent): string
     {
         if ($agent instanceof Agent) {
@@ -307,7 +399,9 @@ final class ReferralCenterService
                 return bcadd((string) $directRate, '0.00', 2);
             }
 
-            return bcadd((string) $agent->commission_rate, '0.00', 2);
+            // agents.commission_rate is a fraction (0.0500 = 5%): CommissionCalculationService multiplies the stake by
+            // it and agent.commission.max_rate caps it at 0.1000. The API field is a percent, so scale by 100.
+            return bcmul((string) $agent->commission_rate, '100', 2);
         }
 
         $ruleRate = CommissionRule::query()
@@ -332,8 +426,7 @@ final class ReferralCenterService
      */
     private function referredMemberIdsForAgent(Agent $agent): array
     {
-        return User::query()
-            ->where('preferences->referred_by_agent_id', $agent->getKey())
+        return $this->referredMembers($agent)
             ->pluck('id')
             ->map(static fn ($id): int => (int) $id)
             ->all();
@@ -346,23 +439,7 @@ final class ReferralCenterService
     {
         $days = max(1, (int) config('rewards.referral.series_days', 30));
         $startDate = $now->copy()->subDays($days - 1)->startOfDay();
-        $totalsByDate = [];
-
-        if ($agent instanceof Agent) {
-            $rows = AgentCommission::query()
-                ->where('agent_id', $agent->getKey())
-                ->whereNotIn('status', [
-                    CommissionStatus::Cancelled->value,
-                    CommissionStatus::Reversed->value,
-                ])
-                ->where('created_at', '>=', $startDate)
-                ->get(['commission_amount', 'created_at']);
-
-            foreach ($rows as $row) {
-                $dayKey = ($row->created_at ?? $now)->format('Y-m-d');
-                $totalsByDate[$dayKey] = bcadd($totalsByDate[$dayKey] ?? '0.00', (string) $row->commission_amount, 2);
-            }
-        }
+        $totalsByDate = $agent instanceof Agent ? $this->earningsByDay($agent, $startDate) : [];
 
         $series = [];
         for ($offset = 0; $offset < $days; $offset++) {

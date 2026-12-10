@@ -32,6 +32,7 @@ use App\Http\Controllers\NationalLotteryController;
 use App\Http\Controllers\NotificationCenterController;
 use App\Http\Controllers\PcsoLotteryController;
 use App\Http\Controllers\Player\PlayerSecuritySettingsController;
+use App\Http\Controllers\Player\ReferralCenterPageController;
 use App\Http\Controllers\PublicAndroidApkController;
 use App\Http\Controllers\PublicDownloadAppController;
 use App\Http\Controllers\PublicBlogController;
@@ -274,6 +275,20 @@ Route::middleware(['auth', 'auth.session'])->group(function (): void {
     Route::get('/player/deposit', fn () => redirect()->route('player.deposit'))->name('player.deposit.legacy');
     Route::get('/player/withdraw', fn () => redirect()->route('player.withdraw'))->name('player.withdraw.legacy');
     Route::get('/player/profile', fn () => redirect()->route('player.profile'))->name('player.profile.legacy');
+
+    // Referral & Affiliate Center pages. They render through ReferralCenterPageService on top of ReferralCenterService,
+    // the same read model that GET /api/v1/me/referral-center and the dashboard summary serve. Like that endpoint (group
+    // auth:sanctum + active + throttle:api) the pages refuse suspended accounts and are rate limited. The signed-in member
+    // alone decides which agent profile is read: no route or query value ever selects another member's data.
+    Route::prefix('referral')->name('player.referral')->middleware(['active', 'throttle:api'])->group(function (): void {
+        Route::get('/', [ReferralCenterPageController::class, 'center']);
+        Route::get('/link', [ReferralCenterPageController::class, 'link'])->name('.link');
+        Route::get('/qr', [ReferralCenterPageController::class, 'qr'])->name('.qr');
+        Route::get('/statistics', [ReferralCenterPageController::class, 'statistics'])->name('.statistics');
+        Route::get('/users', [ReferralCenterPageController::class, 'users'])->name('.users');
+        Route::get('/commission', [ReferralCenterPageController::class, 'commission'])->name('.commission');
+        Route::get('/earnings', [ReferralCenterPageController::class, 'earnings'])->name('.earnings');
+    });
 });
 
 /*

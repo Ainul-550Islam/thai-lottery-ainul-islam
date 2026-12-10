@@ -25,7 +25,8 @@ final class ReferralCenterTest extends TestCase
         $agent = Agent::factory()->active()->create([
             'user_id' => $owner->getKey(),
             'agent_code' => 'THAI777',
-            'commission_rate' => '6.5000',
+            // agents.commission_rate is a fraction (0.0650 = 6.5%); the API field below is the percent.
+            'commission_rate' => '0.0650',
         ]);
 
         $referred = User::factory()->create(['username' => 'playeralpha99']);
@@ -44,7 +45,7 @@ final class ReferralCenterTest extends TestCase
             'draw_id' => $bet->draw_id,
             'currency' => Currency::THB,
             'base_amount' => '1000.00',
-            'commission_rate' => '6.5000',
+            'commission_rate' => '0.0650',
             'commission_amount' => '65.00',
             'status' => CommissionStatus::Paid,
             'paid_at' => now(),

@@ -7,12 +7,14 @@ namespace App\Http\Controllers\Api\V1;
 use App\Exceptions\FinancialException;
 use App\Exceptions\InsufficientBalanceException;
 use App\Exceptions\WithdrawalException;
+use App\Exceptions\WithdrawalKycException;
 use App\Http\Requests\Api\V1\ReferralPayoutRequest;
 use App\Http\Resources\ReferralCenterResource;
 use App\Http\Responses\ApiResponse;
 use App\Models\User;
 use App\Services\Affiliate\ReferralCenterService;
 use App\Services\Affiliate\ReferralPayoutRequestService;
+use App\Services\Withdrawal\WithdrawalKycGateService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
@@ -21,6 +23,7 @@ final class ReferralCenterController
     public function __construct(
         private readonly ReferralCenterService $referralCenter,
         private readonly ReferralPayoutRequestService $payoutRequests,
+        private readonly WithdrawalKycGateService $kycGate,
     ) {}
 
     public function show(Request $request): JsonResponse
@@ -64,6 +67,21 @@ final class ReferralCenterController
 
         $withdrawal = $result['withdrawal'];
 
+        // The same KYC gate the member withdrawal endpoint applies (Api\V1\WithdrawalController::store): invoked once per
+        // request, never duplicated inline. It never blocks CREATION (the money is already held); above the configured
+        // threshold it decides whether the withdrawal stands at Pending or is detained for identity verification. A
+        // replay of an already gated request is answered by the gate itself, without a second mutation.
+        $kycDetained = false;
+        if ($this->kycGate->requiresGate($withdrawal)) {
+            try {
+                $this->kycGate->gate($withdrawal);
+            } catch (WithdrawalKycException) {
+                $kycDetained = true;
+            }
+        }
+
+        $withdrawal = $withdrawal->fresh() ?? $withdrawal;
+
         return ApiResponse::success(
             data: [
                 'withdrawal' => [
@@ -78,8 +96,11 @@ final class ReferralCenterController
                     'requested_at' => $withdrawal->requested_at?->toIso8601String(),
                 ],
                 'replayed' => $result['replayed'],
+                'kyc_detained' => $kycDetained,
             ],
-            message: $result['replayed'] ? 'Referral payout request replayed.' : 'Referral payout requested successfully.',
+            message: $kycDetained
+                ? 'Referral payout requested and held pending identity verification.'
+                : ($result['replayed'] ? 'Referral payout request replayed.' : 'Referral payout requested successfully.'),
             status: $result['replayed'] ? 200 : 201,
         );
     }
