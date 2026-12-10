@@ -1,0 +1,18 @@
+// Manual alternative to tools/apply-tickets-api.sh.
+//
+// routes/api.php
+//   1) add the import next to the other Api\V1 controllers:
+//        use App\Http\Controllers\Api\V1\PlayerTicketCenterController;
+//   2) add these routes inside the group
+//        Route::middleware(['auth:sanctum', 'active', 'throttle:api'])->group(function (): void { ... });
+//      (right after ->name('api.v1.player.history.cancel'); is a good place). NOTE: routes/api.php uses CRLF line endings.
+
+        Route::get('/v1/player/tickets', [PlayerTicketCenterController::class, 'index'])
+            ->name('api.v1.player.tickets');
+        // v3 (tools/apply-v3.php adds it): MUST come before the {ticket} route, whose pattern also matches the word "export"
+        Route::get('/v1/player/tickets/export', [PlayerTicketCenterController::class, 'export'])
+            ->middleware('throttle:20,1')
+            ->name('api.v1.player.tickets.export');
+        Route::get('/v1/player/tickets/{ticket}', [PlayerTicketCenterController::class, 'show'])
+            ->where('ticket', '[A-Za-z0-9._-]+')
+            ->name('api.v1.player.tickets.show');

@@ -1,0 +1,43 @@
+Manual alternative to tools/apply.sh, for config/real_money.php.
+
+Replace the whole  'guarded_routes' => [ ... ],  block with the one below, and update the two comments if you like
+(the header sentence "If ANY field is missing, empty, or expired, real-money routes return 403 ..." and the
+"Routes protected by the licence gate." line) so they say what GuardRealMoneyRoutes really does.
+
+    'guarded_routes' => [
+        // Money in: every way a deposit is started, evidenced or confirmed by the player.
+        'player.deposit.store',
+        'player.deposit.proof',
+        'api.v1.deposits.store',
+        'api.v1.deposits.proof',
+        'api.v1.wallet.deposit',
+        'api.v1.payments.intents.create',
+        'api.v1.deposit.promptpay.generate',
+        'api.v1.deposit.bank-transfer.intent',
+        'api.v1.deposit.crypto.address',
+        'api.v1.deposit.slip.verify',
+        'api.v1.deposit.verify-slip',
+        'api.v1.deposit.truemoney.redeem',
+        // Money out: every way a withdrawal (or a commission payout, which is a withdrawal) is requested.
+        'player.withdraw.store',
+        'api.v1.withdrawals.store',
+        'api.v1.withdrawal.request',
+        'api.v1.wallet.withdraw',
+        'api.v1.me.referral-center.payout-requests.store',
+        // Stakes: every way a bet or a ticket is placed, amended, repeated or confirmed.
+        'player.bets.purchase',
+        'player.bets.purchase.alias',
+        'api.v1.bets.purchase',
+        'api.v1.bets.purchase-bulk',
+        'api.v1.bets.permutations.purchase',
+        'api.v1.bets.amend',
+        'api.v1.games.bets.store',
+        'api.v1.lotto.bets.place',
+        'api.v1.me.bet-slip.confirm',
+        'api.v1.player.history.rebet',
+        'api.v1.glo-l6.purchases.store',
+        'api.v1.glo-l6.reservations.store',
+        'api.v1.glo-l6.reservations.confirm',
+    ],
+
+The old list had 8 names; api.deposit.store, api.withdrawal.store, api.bet.store and api.bulk-bet.store matched no route.

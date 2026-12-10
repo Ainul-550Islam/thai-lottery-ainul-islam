@@ -56,7 +56,7 @@
                 <div class="gd-qa">
                     <a href="{{ $r('player.bet') }}"><img class="gd-qi" src="{{ asset('images/gd/qa-bet.png') }}" alt="">Place Bet</a>
                     <a href="{{ $r('player.deposit') }}"><img class="gd-qi" src="{{ asset('images/gd/qa-deposit.png') }}" alt="">Deposit</a>
-                    <a href="{{ $r('wallet.conversion.index') }}"><img class="gd-qi" src="{{ asset('images/gd/qa-convert.png') }}" alt="">Convert</a>
+                    <a href="{{ $r('player.wallet.conversion') }}"><img class="gd-qi" src="{{ asset('images/gd/qa-convert.png') }}" alt="">Convert</a>
                     <a href="{{ $r('player.withdraw') }}"><img class="gd-qi" src="{{ asset('images/gd/qa-withdraw.png') }}" alt="">Withdraw</a>
                     <a href="{{ $r('player.bets') }}"><img class="gd-qi" src="{{ asset('images/gd/qa-history.png') }}" alt="">History</a>
                 </div>
@@ -72,7 +72,7 @@
             <section class="gd-c gd-help" aria-labelledby="gd-h7">
                 <h2 class="gd-h" id="gd-h7"><svg class="ic"><use href="#i-headset"/></svg>Need Help?</h2>
                 <p>Our 24/7 Support Team is always here for you!</p>
-                <a class="gd-btn" href="{{ $r('support.portal') }}">Contact Us <svg class="ic"><use href="#i-arrow"/></svg></a>
+                <a class="gd-btn" href="{{ $r('support.index') }}">Contact Us <svg class="ic"><use href="#i-arrow"/></svg></a>
                 <img class="gd-agent" src="{{ asset('images/gd/agent.png') }}" alt="">
             </section>
         </div>

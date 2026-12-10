@@ -1,0 +1,18 @@
+// Manual alternative to tools/apply-tickets-api.sh.
+//
+// routes/web.php
+//   1) add the import:
+//        use App\Http\Controllers\Player\TicketCenterController;
+//   2) add this group inside Route::middleware(['auth', 'auth.session'])->group(...), right after the player.bets route.
+//      The web.php player group has NO name prefix, so the prefix below must be 'player.tickets.' (not 'tickets.').
+
+    Route::prefix('tickets')->name('player.tickets.')->group(function (): void {
+        Route::get('/', [TicketCenterController::class, 'index'])->name('index');
+        Route::get('/saved', [TicketCenterController::class, 'saved'])->name('saved');
+        Route::get('/shared', [TicketCenterController::class, 'shared'])->name('shared');
+        Route::get('/history', [TicketCenterController::class, 'history'])->name('history');
+        Route::get('/verification', [TicketCenterController::class, 'verification'])->name('verification');
+        Route::get('/{ticket}', [TicketCenterController::class, 'show'])
+            ->where('ticket', '[A-Za-z0-9._-]+')
+            ->name('show');
+    });

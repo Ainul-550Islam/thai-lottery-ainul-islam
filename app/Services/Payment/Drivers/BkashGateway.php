@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Services\Payment\Drivers;
 
 use App\DTOs\Payment\GatewayDepositResponse;
+use App\Services\Payment\ProviderCallbackState;
 use App\DTOs\Payment\GatewayWithdrawalResponse;
 use App\DTOs\Payment\WebhookPayload;
 use App\Enums\Currency;
@@ -130,7 +131,7 @@ class BkashGateway extends AbstractPaymentGateway
         $payload = [
             'mode' => '0011',
             'payerReference' => $deposit->reference_number,
-            'callbackURL' => $this->successUrl().'?reference='.$deposit->reference_number,
+            'callbackURL' => route('payments.bkash.callback', ['state' => ProviderCallbackState::issue('bkash', (string) $deposit->reference_number, (int) $deposit->getKey(), (int) $deposit->user_id)]),
             'amount' => (string) $deposit->amount,
             'currency' => 'BDT',
             'intent' => 'sale',

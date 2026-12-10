@@ -80,6 +80,7 @@ use App\Http\Controllers\Player\PlayerProfilePortalController;
 use App\Http\Controllers\Player\PlayerSecuritySettingsController;
 use App\Http\Controllers\Player\PlayerSettingsPortalController;
 use App\Http\Controllers\Api\V1\GloL6PurchaseController;
+use App\Http\Controllers\Api\V1\PlayerTicketCenterController;
 use App\Http\Controllers\PrizeVerificationController;
 use App\Http\Controllers\PublicContactController;
 use App\Http\Controllers\PublicDownloadAppController;
@@ -331,6 +332,7 @@ Route::middleware(['throttle:glo.public'])->group(function (): void {
         Route::post('/v1/lotto/bets/place', [ThaiLotteryBettingController::class, 'placeWagersApi'])
             ->middleware(['adult', 'legal.current'])
             ->name('api.v1.lotto.bets.place');
+        Route::get('/v1/player/dashboard', \App\Http\Controllers\Api\V1\PlayerDashboardStateController::class)->name('api.v1.player.dashboard');
         Route::get('/v1/player/dashboard/summary', [PlayerDashboardController::class, 'getSummaryApi'])->name('api.v1.player.dashboard.summary');
         Route::get('/v1/player/dashboard/wagers', [PlayerDashboardController::class, 'getRecentWagersApi'])->name('api.v1.player.dashboard.wagers');
         Route::post('/v1/player/dashboard/wagers/{ticketId}/cancel', [PlayerDashboardController::class, 'cancelWagerApi'])
@@ -385,6 +387,13 @@ Route::middleware(['throttle:glo.public'])->group(function (): void {
         Route::post('/v1/player/history/cancel/{slipId}', [LotteryHistoryPortalController::class, 'cancelSlipApi'])
             ->middleware(['adult', 'legal.current'])
             ->name('api.v1.player.history.cancel');
+        // My Tickets Center: read-only, owner-scoped. The body is the bare TicketCenterState that the Gold pages render.
+        Route::get('/v1/player/tickets', [PlayerTicketCenterController::class, 'index'])
+            ->name('api.v1.player.tickets');
+        Route::get('/v1/player/tickets/export', [\App\Http\Controllers\Api\V1\PlayerTicketCenterController::class, 'export'])->middleware('throttle:20,1')->name('api.v1.player.tickets.export');
+        Route::get('/v1/player/tickets/{ticket}', [PlayerTicketCenterController::class, 'show'])
+            ->where('ticket', '[A-Za-z0-9._-]+')
+            ->name('api.v1.player.tickets.show');
         Route::get('/v1/player/settings', [PlayerSettingsPortalController::class, 'getAllSettingsApi'])->name('api.v1.player.settings');
         Route::post('/v1/player/settings/general', [PlayerSettingsPortalController::class, 'updateGeneralSettingsApi'])->name('api.v1.player.settings.general');
         Route::post('/v1/player/settings/security', [PlayerSettingsPortalController::class, 'updateSecuritySettingsApi'])->name('api.v1.player.settings.security');

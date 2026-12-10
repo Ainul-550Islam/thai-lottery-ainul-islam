@@ -58,13 +58,14 @@ return [
             // merchant_id; "target" is defined nowhere, so declaring it made this lane read LANE_NOT_DECLARED forever.
             'credentials' => [
                 'payment.gateways.promptpay.merchant_id',
-                'payment.gateways.promptpay.webhook_secret',
             ],
             'declared' => [
                 'payment.gateways.promptpay.enabled',
                 'payment.gateways.promptpay.merchant_id',
+                'payment.gateways.promptpay.bank_webhooks.kbank.webhook_secret',
+                'payment.gateways.promptpay.bank_webhooks.scb.webhook_secret',
             ],
-            'note' => 'PromptPay QR. The inbound driver is not built, so enabling the switch changes nothing until it is.',
+            'note' => 'PromptPay QR. A deposit is credited automatically only when SCB or KBank sends a signed bank notification to /api/v1/payments/bank-webhook/{scb|kbank} and PromptPayDepositMatcher matches its reference and amount. Provision at least one bank webhook secret (KBANK_WEBHOOK_SECRET or SCB_WEBHOOK_SECRET) and register that callback URL with the bank; this lane only tracks the merchant id.',
         ],
         'captcha.turnstile' => [
             'switch' => null,
@@ -90,14 +91,9 @@ return [
             ],
             'note' => 'hCaptcha fallback. Declared, and empty until both keys are provisioned.',
         ],
-        'otp.account' => [
-            'switch' => null,
-            'credentials' => [],
-            'declared' => [
-                'account.otp',
-            ],
-            'note' => 'Account OTP. No configuration section exists for it yet.',
-        ],
+        // The otp.account lane was removed: no SMS / e-mail OTP feature and no account.otp configuration exist, so it could only
+        // ever report "not declared". The second factor that is built is TOTP, checked by security:readiness-check.
+        // Add the lane back together with the feature.
     ],
 
     /*

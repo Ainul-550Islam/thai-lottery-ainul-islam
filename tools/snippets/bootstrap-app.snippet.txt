@@ -1,0 +1,12 @@
+Manual alternative to tools/apply.sh, for bootstrap/app.php.
+
+1) Add the import next to the other App\Http\Middleware imports:
+
+    use App\Http\Middleware\GuardRealMoneyRoutes;
+
+2) In ->withMiddleware(...), right after  $middleware->appendToGroup('api', SetLocale::class);  add:
+
+        // Real-money licence gate: acts only on the routes named in config('real_money.guarded_routes').
+        // Group middleware runs after routing, so it can read the matched route's name.
+        $middleware->appendToGroup('web', GuardRealMoneyRoutes::class);
+        $middleware->appendToGroup('api', GuardRealMoneyRoutes::class);

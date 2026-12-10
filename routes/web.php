@@ -33,6 +33,7 @@ use App\Http\Controllers\NotificationCenterController;
 use App\Http\Controllers\PcsoLotteryController;
 use App\Http\Controllers\Player\PlayerSecuritySettingsController;
 use App\Http\Controllers\Player\ReferralCenterPageController;
+use App\Http\Controllers\Player\TicketCenterController;
 use App\Http\Controllers\PublicAndroidApkController;
 use App\Http\Controllers\PublicDownloadAppController;
 use App\Http\Controllers\PublicBlogController;
@@ -192,6 +193,7 @@ Route::middleware(['auth', 'auth.session'])->group(function (): void {
         ->name('account.age-verification.store');
 
     Route::get('/dashboard', [PlayerWebController::class, 'dashboard'])->name('player.dashboard');
+    Route::get('/tickets/{ticket}/download', \App\Http\Controllers\Player\TicketDownloadController::class)->where('ticket', '[A-Za-z0-9._-]+')->name('player.tickets.download');
     Route::get('/draws', [PlayerWebController::class, 'draws'])->name('player.draws');
     Route::get('/draws/{id}', [PlayerWebController::class, 'drawDetail'])->name('player.draws.detail');
 
@@ -203,6 +205,18 @@ Route::middleware(['auth', 'auth.session'])->group(function (): void {
         ->middleware(['active', 'throttle:bet', 'adult', 'legal.current'])
         ->name('player.bets.purchase.alias');
     Route::get('/bets', [PlayerWebController::class, 'bets'])->name('player.bets');
+
+    // My Tickets Center (pages). The data comes from api.v1.player.tickets.
+    Route::prefix('tickets')->name('player.tickets.')->group(function (): void {
+        Route::get('/', [TicketCenterController::class, 'index'])->name('index');
+        Route::get('/saved', [TicketCenterController::class, 'saved'])->name('saved');
+        Route::get('/shared', [TicketCenterController::class, 'shared'])->name('shared');
+        Route::get('/history', [TicketCenterController::class, 'history'])->name('history');
+        Route::get('/verification', [TicketCenterController::class, 'verification'])->name('verification');
+        Route::get('/{ticket}', [TicketCenterController::class, 'show'])
+            ->where('ticket', '[A-Za-z0-9._-]+')
+            ->name('show');
+    });
 
     Route::get('/wallet', [PlayerWebController::class, 'wallet'])->name('player.wallet');
 
@@ -1039,6 +1053,8 @@ Route::middleware(['auth', 'auth.session'])->group(function (): void {
         return is_string($path) && $path !== '' ? $path : $default;
     };
 
+    Route::get('/payments/bkash/callback/{state}', \App\Http\Controllers\Payment\BkashCallbackController::class)->where('state', '[A-Za-z0-9_.-]+')->withoutMiddleware(['auth', 'auth.session'])->middleware('throttle:60,1')->name('payments.bkash.callback');
+    Route::get('/payments/nagad/callback/{state}', \App\Http\Controllers\Payment\NagadCallbackController::class)->where('state', '[A-Za-z0-9_.-]+')->withoutMiddleware(['auth', 'auth.session'])->middleware('throttle:60,1')->name('payments.nagad.callback');
     Route::get($callbackPath('success_url', '/payment/success'), [PaymentCallbackController::class, 'success'])
         ->name('payment.callback.success');
 

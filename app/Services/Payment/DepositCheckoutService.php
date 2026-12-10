@@ -436,6 +436,25 @@ final class DepositCheckoutService
         return [$row, $wallet, $payment, $attempt, $reference];
     }
 
+    public function lockedNagadSettlement(Deposit $route): array
+    {
+        if (DB::transactionLevel() < 1) {
+            $this->refuse('nagad_settlement_transaction_required', 'Original settlement validation requires its SQL root.');
+        }
+        [$row, $wallet, $payment, $attempt] = $this->locked($route);
+        if (! $attempt || $attempt->provider !== 'nagad' || $attempt->state !== 'projected') {
+            $this->refuse('nagad_settlement_original_unproven', 'Recover the owned original Nagad checkout before settlement.');
+        }
+        $this->assertOriginal($row, $payment, $attempt, 'nagad');
+        $reference = $this->custody($attempt)['response']['provider_reference'];
+        if ($row->provider_reference !== $reference || $payment->gateway_reference !== $reference
+            || $row->method !== PaymentMethod::Nagad || $row->currency !== Currency::BDT) {
+            $this->refuse('nagad_settlement_original_unproven', 'The projected original Nagad checkout differs.');
+        }
+
+        return [$row, $wallet, $payment, $attempt, $reference];
+    }
+
     /** Read-only fingerprint, not a settlement capability or a caller-provided account selector. */
     public function stripeConfigurationFingerprint(): string
     {

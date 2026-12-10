@@ -108,65 +108,7 @@ class NagadGateway extends AbstractPaymentGateway
             return $this->manualDepositResponse($deposit);
         }
 
-        $merchantId = $this->merchantId();
-
-        if (empty($merchantId)) {
-            return GatewayDepositResponse::failed('Nagad merchant configuration is missing.');
-        }
-
-        $orderId = $deposit->reference_number;
-        $datetime = date('YmdHis');
-
-        $payload = [
-            'merchantId' => $merchantId,
-            'datetime' => $datetime,
-            'orderId' => $orderId,
-            'challenge' => bin2hex(random_bytes(20)),
-        ];
-
-        try {
-            $url = $this->baseUrl()."/check-out/initialize/{$merchantId}/{$orderId}";
-            $response = Http::withHeaders([
-                'X-KM-Api-Version' => 'v-0.2.0',
-                'X-KM-IP-Add' => request()->ip() ?? '127.0.0.1',
-            ])->post($url, $payload);
-
-            if ($response->successful()) {
-                $data = $response->json();
-                $paymentRef = (string) ($data['paymentReferenceId'] ?? '');
-                $callBackUrl = (string) ($data['callBackUrl'] ?? '');
-
-                if ($callBackUrl !== '') {
-                    return GatewayDepositResponse::redirect(
-                        url: $callBackUrl,
-                        providerReference: $paymentRef ?: $orderId,
-                        rawResponse: $data,
-                        metadata: ['paymentReferenceId' => $paymentRef],
-                    );
-                }
-            }
-
-            $errorData = $response->json();
-            $providerCode = is_array($errorData) ? ($errorData['reason'] ?? $errorData['code'] ?? null) : null;
-
-            Log::warning('Nagad checkout request was refused', [
-                'http_status' => $response->status(),
-                'provider_error_code' => is_string($providerCode) ? substr($providerCode, 0, 64) : null,
-            ]);
-
-            return GatewayDepositResponse::failed(
-                'Nagad payment initialization failed.',
-                [],
-                ['gateway' => 'nagad', 'http_status' => $response->status()],
-            );
-        } catch (\Throwable $e) {
-            Log::error('Nagad deposit initiation failed', [
-                'exception_class' => $e::class,
-                'exception_code' => $e->getCode(),
-            ]);
-
-            return GatewayDepositResponse::failed('Nagad could not be reached to create checkout.');
-        }
+        return app(\App\Services\Payment\Nagad\NagadCheckout::class)->initiate($deposit);
     }
 
     public function initiateWithdrawal(Withdrawal $withdrawal, array $options = []): GatewayWithdrawalResponse

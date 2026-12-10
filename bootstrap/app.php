@@ -15,6 +15,7 @@ use App\Http\Middleware\EnsureUserIsActive;
 use App\Http\Middleware\EnsureWalletConversionEnabled;
 use App\Http\Middleware\EnsureWalletIsActive;
 use App\Http\Middleware\GloEnsurePermission;
+use App\Http\Middleware\GuardRealMoneyRoutes;
 use App\Http\Middleware\HoneypotMiddleware;
 use App\Http\Middleware\PublicLegalHeaders;
 use App\Http\Middleware\RequireConversionIdempotencyKey;
@@ -272,6 +273,11 @@ return Application::configure(basePath: dirname(__DIR__))
         $middleware->web(append: [TrackMemberPresence::class]);
         $middleware->appendToGroup('web', SetLocale::class);
         $middleware->appendToGroup('api', SetLocale::class);
+
+        // Real-money licence gate: acts only on the routes named in config('real_money.guarded_routes').
+        // Group middleware runs after routing, so it can read the matched route's name.
+        $middleware->appendToGroup('web', GuardRealMoneyRoutes::class);
+        $middleware->appendToGroup('api', GuardRealMoneyRoutes::class);
 
         $middleware->alias([
             'active' => EnsureUserIsActive::class,

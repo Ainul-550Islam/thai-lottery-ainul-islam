@@ -19,8 +19,11 @@ use App\Support\Config\StrictBoolean;
 |   REAL_MONEY_LICENSE_COUNTRIES — comma-separated authorised country codes (e.g. "TH,BD")
 |   REAL_MONEY_LICENSE_SIGNATURE — operator-provided signature hash (audit only)
 |
-| If ANY field is missing, empty, or expired, real-money routes return
-| 403 REAL_MONEY_NOT_LICENSED and no money can move.
+| If ANY field is missing, empty, or expired, or the licence does not cover
+| the deployment's market (payment.country), the routes named in
+| `guarded_routes` below return 403 REAL_MONEY_NOT_LICENSED and no money can
+| move through them. The gate only acts while REAL_MONEY_ENABLED is true; a
+| closed switch is already refused by RealMoneyGate with its own codes.
 |
 | SECRETS: never write real keys here; read from environment only.
 */
@@ -92,18 +95,56 @@ return [
 
     /*
     |----------------------------------------------------------------------
-    | Routes protected by the licence gate.
+    | Routes protected by the licence gate (route NAMES).
+    |
+    | App\Http\Middleware\GuardRealMoneyRoutes (appended to the `web` and `api`
+    | middleware groups in bootstrap/app.php) refuses these routes with 403
+    | REAL_MONEY_NOT_LICENSED while REAL_MONEY_ENABLED is true and the licence is
+    | incomplete, expired, unsigned, or does not cover payment.country. While the
+    | switch is closed it does nothing: RealMoneyGate already refuses.
+    |
+    | A name that matches no route guards nothing, and a new money route that is
+    | not listed here is unguarded: tests/Feature/RealMoney/RealMoneyGuardedRoutesTest
+    | fails on both. Inbound provider webhooks are deliberately absent (money that
+    | already moved must still be recorded), and so are cancellations and refunds
+    | (blocking them would trap a player's money).
     |----------------------------------------------------------------------
     */
     'guarded_routes' => [
+        // Money in: every way a deposit is started, evidenced or confirmed by the player.
         'player.deposit.store',
+        'player.deposit.proof',
+        'api.v1.deposits.store',
+        'api.v1.deposits.proof',
+        'api.v1.wallet.deposit',
+        'api.v1.payments.intents.create',
+        'api.v1.deposit.promptpay.generate',
+        'api.v1.deposit.bank-transfer.intent',
+        'api.v1.deposit.crypto.address',
+        'api.v1.deposit.slip.verify',
+        'api.v1.deposit.verify-slip',
+        'api.v1.deposit.truemoney.redeem',
+        // Money out: every way a withdrawal (or a commission payout, which is a withdrawal) is requested.
         'player.withdraw.store',
+        'api.v1.withdrawals.store',
+        'api.v1.withdrawal.request',
+        'api.v1.wallet.withdraw',
+        'api.v1.me.referral-center.payout-requests.store',
+        // Stakes: every way a bet or a ticket is placed, amended, repeated or confirmed.
         'player.bets.purchase',
         'player.bets.purchase.alias',
-        'api.deposit.store',
-        'api.withdrawal.store',
-        'api.bet.store',
-        'api.bulk-bet.store',
+        'api.v1.bets.purchase',
+        'api.v1.bets.purchase-bulk',
+        'api.v1.bets.permutations.purchase',
+        'api.v1.bets.amend',
+        'api.v1.agent.pos.issue',
+        'api.v1.games.bets.store',
+        'api.v1.lotto.bets.place',
+        'api.v1.me.bet-slip.confirm',
+        'api.v1.player.history.rebet',
+        'api.v1.glo-l6.purchases.store',
+        'api.v1.glo-l6.reservations.store',
+        'api.v1.glo-l6.reservations.confirm',
     ],
 
     /*
