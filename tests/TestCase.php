@@ -164,6 +164,11 @@ abstract class TestCase extends BaseTestCase
         // Test flows run with the launch gate explicitly open; gate-specific tests close it.
         config(['real_money.enabled' => true]);
 
+        // The settlement writer credits the wallet type named by agent.settlement.target_wallet_type (production default:
+        // commission). The older agent fixtures give the agent a primary wallet, so they run against that type;
+        // CommissionWalletRoutingTest and SettleAgentCommissionsCommandTest set the production default explicitly.
+        config(['agent.settlement.target_wallet_type' => 'primary']);
+
         self::$refreshDatabaseBaseDepth = in_array(RefreshDatabase::class, class_uses_recursive(static::class), true)
             ? $this->app->make('db')->connection()->transactionLevel()
             : 0;

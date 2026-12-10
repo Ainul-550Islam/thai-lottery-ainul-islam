@@ -10,6 +10,7 @@ use App\Enums\CommissionStatus;
 use App\Enums\Currency;
 use App\Enums\FinancialTransactionType;
 use App\Enums\RiskLevel;
+use App\Enums\WalletType;
 use App\Models\Agent;
 use App\Models\AgentCommission;
 use App\Models\AuditLog;
@@ -46,6 +47,7 @@ final class AgentCommissionPayoutService
             $hints = $scope()->get();
             $routes = [];
             $walletIds = [];
+            $targetType = $this->targetWalletType();
             $agentIds = $hints->pluck('agent_id')->map(fn ($id): int => (int) $id)->all();
             if ($agentId !== null) {
                 $agentIds[] = $agentId;
@@ -53,7 +55,7 @@ final class AgentCommissionPayoutService
             foreach ($hints as $hint) {
                 $agent = Agent::withTrashed()->find($hint->agent_id);
                 $purchase = DB::table('bet_purchase_ownerships')->where('bet_id', $hint->bet_id)->first();
-                $walletId = $agent ? Wallet::query()->where('user_id', $agent->user_id)->where('currency', $hint->currency->value)->orderBy('id')->value('id') : null;
+                $walletId = $agent ? Wallet::query()->where('user_id', $agent->user_id)->where('currency', $hint->currency->value)->where('type', $targetType->value)->orderBy('id')->value('id') : null;
                 if (! $agent || ! $purchase || ! $walletId) {
                     $this->proof->refuse();
                 }
@@ -136,6 +138,22 @@ final class AgentCommissionPayoutService
 
             return $result;
         }, DB::transactionLevel() === 0 ? 3 : 1);
+    }
+
+    /**
+     * The wallet type commissions are credited to: config/agent.php `settlement.target_wallet_type`, documented there
+     * as `commission`. Never guessed: an unknown type, or one that cannot be withdrawn from, refuses the settlement,
+     * and a missing wallet of this type refuses too, because the routing above never creates a wallet late (the
+     * caller creates it first, outside this transaction; agents:settle-commissions does).
+     */
+    public function targetWalletType(): WalletType
+    {
+        $type = WalletType::tryFrom((string) config('agent.settlement.target_wallet_type', WalletType::Commission->value));
+        if (! $type instanceof WalletType || ! $type->canWithdraw()) {
+            $this->proof->refuse('commission_payout_target_wallet_invalid');
+        }
+
+        return $type;
     }
 
     /** Preserve known unowned book entries too; their existence is NOT permission to pay them. */

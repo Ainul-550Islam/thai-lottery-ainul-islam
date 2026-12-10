@@ -422,10 +422,12 @@ try {
     $orchestrator = $app->make(ChunkedSettlementOrchestrator::class);
     switch ($payload['action']) {
         case 'commission_draw':
+            $app->make('config')->set('agent.settlement.target_wallet_type', 'primary');
             $result = $app->make(AgentCommissionSettlementService::class)->settleForDraw((int) $payload['draw_id']);
             $answer = ['outcome' => 'completed', 'settled' => $result->commissionsSettled];
             break;
         case 'commission_agent':
+            $app->make('config')->set('agent.settlement.target_wallet_type', 'primary');
             $result = $app->make(AgentSettlementService::class)->settleForAgent(Agent::query()->findOrFail((int) $payload['agent_id']));
             $answer = ['outcome' => 'completed', 'settled' => $result['settled_count']];
             break;
