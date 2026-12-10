@@ -33,6 +33,7 @@ use App\Services\Betting\BetPurchaseWalletService;
 use App\Services\Compliance\RealMoneyGate;
 use App\Services\Compliance\SelfExclusionService;
 use App\Services\Finance\Money;
+use App\Services\Finance\WithdrawalRequestWithHoldService;
 use App\Services\Finance\WithdrawalService;
 use App\Services\Payment\PaymentGatewayManager;
 use App\Services\Payment\PaymentInitiationService;
@@ -811,7 +812,16 @@ final class PlayerWebController
         ], static fn ($value): bool => $value !== null && $value !== '');
 
         try {
-            $withdrawal = $this->withdrawalService->request(
+            // The request now goes through WithdrawalRequestWithHoldService - the same entry the
+            // member API and the Funds Center use - so the amount is reserved atomically WHEN THE
+            // PLAYER SUBMITS. Calling WithdrawalService::request() directly (as this form did)
+            // only checks sufficiency ("No hold is taken here"): the player could submit several
+            // requests, or place bets with the money, while the request waited for approval, and
+            // the reservation was first taken at approval time. This service also applies the
+            // payment.withdrawal.enabled switch and the allowed-method / gateway-capability check
+            // that the direct call skipped. Arguments are unchanged; $this->withdrawalService is
+            // kept for compatibility.
+            $withdrawal = app(WithdrawalRequestWithHoldService::class)->request(
                 wallet: $wallet,
                 amount: $amount,
                 method: PaymentMethod::from((string) $validated['method']),

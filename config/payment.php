@@ -143,8 +143,16 @@ return [
 
     'deposit' => [
         'enabled' => true,
-        'min' => (string) env('FINANCE_MIN_DEPOSIT', '50.00'),
-        'max' => (string) env('FINANCE_MAX_DEPOSIT', '500000.00'),
+        // Same situation as withdrawal.min / withdrawal.max below: these two read the SAME env vars as
+        // config/finance.php's deposit.min / deposit.max, but their defaults used to differ
+        // (50.00 / 500000.00 here, 300.00 / 40000.00 there). The legacy deposit form (POST /deposit,
+        // App\Http\Requests\Web\DepositRequest) validates and renders THIS block, while the deposit engine
+        // (DepositService::assertAmountWithinLimits) enforces finance.php. With the env vars unset the form
+        // accepted - and the page advertised - amounts such as 100 THB or 100,000 THB that the engine then
+        // refused, and the player only saw a generic "deposit request failed". Defaults are aligned to the
+        // engine's; set FINANCE_MIN_DEPOSIT / FINANCE_MAX_DEPOSIT once to change both.
+        'min' => (string) env('FINANCE_MIN_DEPOSIT', '300.00'),
+        'max' => (string) env('FINANCE_MAX_DEPOSIT', '40000.00'),
         'auto_confirm' => StrictBoolean::orClosed(env('FINANCE_DEPOSIT_AUTO_CONFIRM')),
         'reference_prefix' => 'DP',
         'expire_unpaid_after_minutes' => 30,
@@ -165,8 +173,15 @@ return [
 
     'withdrawal' => [
         'enabled' => true,
-        'min' => (string) env('FINANCE_MIN_WITHDRAWAL', '100.00'),
-        'max' => (string) env('FINANCE_MAX_WITHDRAWAL', '500000.00'),
+        // These two read the SAME env vars as config/finance.php's withdrawal.min / withdrawal.max,
+        // but their defaults used to differ (100.00 / 500000.00 here, 1000.00 / 40000.00 there).
+        // The withdrawal form validates and renders THIS block while the withdrawal engine
+        // (WithdrawalService::assertAmountWithinLimits) enforces finance.php, so with the env vars
+        // unset the page accepted and advertised amounts - e.g. 500 THB - that the engine then
+        // refused with a generic failure. Defaults are aligned to the engine's; set
+        // FINANCE_MIN_WITHDRAWAL / FINANCE_MAX_WITHDRAWAL once to change both.
+        'min' => (string) env('FINANCE_MIN_WITHDRAWAL', '1000.00'),
+        'max' => (string) env('FINANCE_MAX_WITHDRAWAL', '40000.00'),
         'require_manual_approval' => true,
         'processing_hours' => (int) env('FINANCE_WITHDRAWAL_PROCESSING_HOURS', 24),
         'reference_prefix' => 'WD',

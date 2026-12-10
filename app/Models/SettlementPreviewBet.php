@@ -22,6 +22,25 @@ class SettlementPreviewBet extends Model
     protected $guarded = ['*'];
 
     /**
+     * The row's identity - which preview, which bet - and nothing else.
+     *
+     * ChunkedSettlementPreviewService finds-or-creates the row with
+     * firstOrNew(['settlement_preview_id' => ..., 'bet_id' => ...]), which mass-assigns exactly these
+     * two keys, and then forceFill()s every other column. With everything guarded, that mass
+     * assignment threw MassAssignmentException outside production (the app turns
+     * preventSilentlyDiscardingAttributes on there) and, in production, silently dropped both keys, so
+     * the first preview chunk could not be written at all. Fillable wins over the '*' guard for these two
+     * keys only: every other attribute is still guarded, so the strictness this model was written with is
+     * unchanged.
+     *
+     * @var list<string>
+     */
+    protected $fillable = [
+        'settlement_preview_id',
+        'bet_id',
+    ];
+
+    /**
      * @return array<string, string>
      */
     protected function casts(): array

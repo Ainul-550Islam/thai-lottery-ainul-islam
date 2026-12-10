@@ -56,6 +56,42 @@ Artisan::command('inspire', function (): void {
 // Core draw cadence is registered in bootstrap/app.php; periodic guard audit is scheduled here.
 Schedule::command('settlement:verify-guards')->everySixHours()->withoutOverlapping()->onOneServer();
 
+// Real-money prize settlement for published draws (added).
+//
+// Until this task existed the only trigger for paying winners was an operator typing
+// `php artisan lottery:settle-draw-chunked --draw=ID`; the unattended lottery:tick settles only as
+// the non-monetary simulation, which production refuses. The task is registered ONLY when the
+// operator opted in (LOTTERY_AUTO_PAYOUT) and the automation kill switch is on - not registered
+// and returning early, but not registered at all, exactly like lottery:tick in bootstrap/app.php.
+// The command re-checks every switch itself and refuses unless PRIZE_PAYOUT_SAFETY_MODE=LIVE.
+// withoutOverlapping() keeps two instances from driving the same run; the run row is the
+// serialization point if one ever does.
+if ((bool) config('lottery.automation.enabled', false) === true
+    && (bool) config('lottery.payouts.auto_process', false) === true) {
+    Schedule::command('lottery:settle-published-draws')
+        ->everyMinute()
+        ->name('lottery-settle-published-draws')
+        ->withoutOverlapping(120)
+        ->runInBackground()
+        ->onOneServer()
+        ->timezone((string) config('lottery.timezone', 'UTC'))
+        ->appendOutputTo(storage_path('logs/lottery-settle-published.log'))
+        ->description('Pay the prizes of published draws once the payout delay has elapsed');
+}
+
+// Per-draw totals on the admin Draws page (added). draws.total_bets / total_amount_wagered / total_payout /
+// house_profit are documented as cached aggregates but nothing wrote them, so a live draw showed zeros.
+// This recomputes them from the bets (read-only for money, writes only those four cached columns).
+// Registered whenever the automation kill switch is on, like lottery:tick.
+if ((bool) config('lottery.automation.enabled', false) === true) {
+    Schedule::command('lottery:refresh-draw-totals')
+        ->everyFiveMinutes()
+        ->name('lottery-refresh-draw-totals')
+        ->withoutOverlapping(30)
+        ->onOneServer()
+        ->description('Refresh the cached per-draw bet, stake, payout and house-profit totals');
+}
+
 // Scheduler liveness: ops:health reads the timestamp this writes (HeartbeatCommand).
 // No onOneServer()/withoutOverlapping() on purpose: both lock through the cache store,
 // and a heartbeat that needs Redis cannot tell "scheduler dead" from "Redis down".

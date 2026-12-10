@@ -18,6 +18,7 @@ use App\Models\User;
 use App\Services\Audit\AuditLogService;
 use App\Services\Finance\DepositApprovalService;
 use App\Services\Finance\DepositCompletionService;
+use App\Services\Payment\BankSlipDepositSettlement;
 use App\Services\Payment\PaymentLogSanitizer;
 use App\Support\Admin\AdminAccess;
 use App\Support\Admin\AdminPermission;
@@ -311,10 +312,12 @@ final class DepositSlipVerificationResource extends Resource
                     $deposit = Deposit::query()->find($current->deposit_id);
                 }
                 if (! $deposit instanceof Deposit) {
+                    // (Changed.) "pending" OR "approved but nothing credited yet" - see the note at the status check below.
                     $candidates = Deposit::query()
                         ->where('user_id', $current->user_id)
                         ->where('method', PaymentMethod::BankTransfer->value)
-                        ->where('status', DepositStatus::Pending->value)
+                        ->whereIn('status', [DepositStatus::Pending->value, DepositStatus::Approved->value])
+                        ->whereNull('financial_transaction_id')
                         ->where('currency', Currency::THB->value)
                         ->where('amount', $current->amount)
                         ->limit(2)
@@ -324,19 +327,44 @@ final class DepositSlipVerificationResource extends Resource
                     }
                     $deposit = $candidates->first();
                 }
+                // (Changed.) The deposit may be PENDING (the normal case) or APPROVED with nothing credited yet.
+                //
+                // Why approved is accepted: the admin Deposits screen has a generic "Approve" button whose own text says
+                // "NO money moves and no wallet is credited by this step", and no screen offers a completion action for a
+                // bank-transfer deposit (the generic complete action was removed on purpose). So a deposit that staff
+                // approved there - or one the earlier slip flow left approved - could never be credited again: this check
+                // demanded "pending", the slip review refused it, the money sat in the bank and the wallet stayed unchanged.
+                // The slip is the proof that is allowed to credit (verified by the provider, same amount, same player, own
+                // reference, THB), so a prior approval does not make that proof any weaker. Nothing else is loosened:
+                // still bank transfer, still THB, still the same player and amount, still nothing credited yet.
                 if (! $deposit instanceof Deposit || (int) $deposit->user_id !== (int) $current->user_id
-                    || $deposit->method !== PaymentMethod::BankTransfer || $deposit->status !== DepositStatus::Pending
+                    || $deposit->method !== PaymentMethod::BankTransfer
+                    || ! in_array($deposit->status, [DepositStatus::Pending, DepositStatus::Approved], true)
+                    || $deposit->financial_transaction_id !== null
                     || $deposit->currency !== Currency::THB || bccomp((string) $deposit->amount, (string) $current->amount, 2) !== 0
-                    || ($deposit->provider_reference !== null && $deposit->provider_reference !== $current->trans_ref)) {
+                    // A deposit started through PaymentInitiationService carries its own checkout
+                    // reference (BANK-SLIP-<reference_number>); accept it as well as null / the slip's.
+                    || ! BankSlipDepositSettlement::referenceCompatible($deposit, (string) $current->trans_ref)) {
                     throw FinancialException::withCode('slip_matching_deposit_required', 'A matching pending bank-transfer deposit is required.');
                 }
-                $deposit = app(DepositApprovalService::class)->approve($deposit, $reviewerId, $note)['deposit'];
-                app(DepositCompletionService::class)->complete($deposit, options: [
-                    'provider' => PaymentMethod::BankTransfer->value,
-                    'provider_reference' => $current->trans_ref,
-                    'description' => 'Bank slip deposit '.$deposit->reference_number,
-                    'metadata' => ['payment_rail' => 'bank_slip_verification', 'verification_id' => (int) $current->getKey()],
-                ]);
+                if ($deposit->status === DepositStatus::Pending) {
+                    $deposit = app(DepositApprovalService::class)->approve($deposit, $reviewerId, $note)['deposit'];
+                } elseif ($reviewerId === (int) $deposit->user_id) {
+                    // approve() refuses this for a pending deposit; an already-approved one skips approve(), so refuse here too.
+                    throw FinancialException::withCode('deposit_self_approval_refused', 'A deposit cannot be approved by the player who made it.');
+                }
+                // Identical completion for a deposit with no reference / the slip's own reference;
+                // a deposit holding its own checkout reference has its Payment proven and captured
+                // first (DepositIntegrityGuard::payment() requires it Captured), then completes
+                // with that deposit's own reference.
+                app(BankSlipDepositSettlement::class)->complete(
+                    $deposit,
+                    (string) $current->trans_ref,
+                    'Bank slip deposit '.$deposit->reference_number,
+                    ['payment_rail' => 'bank_slip_verification', 'verification_id' => (int) $current->getKey()],
+                    $reviewerId,
+                    app(DepositCompletionService::class),
+                );
                 $current->forceFill([
                     'deposit_id' => $deposit->getKey(),
                     'status' => SlipVerificationStatus::Credited,

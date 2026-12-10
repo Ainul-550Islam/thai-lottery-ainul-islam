@@ -15,6 +15,7 @@ use App\Exceptions\FinancialException;
 use App\Exceptions\WithdrawalReconciliationException;
 use App\Jobs\PollThaiBankPayoutStatusJob;
 use App\Models\AuditLog;
+use App\Models\MemberBankAccount;
 use App\Models\Payment;
 use App\Models\ThaiBankPayoutAttempt;
 use App\Models\User;
@@ -286,10 +287,77 @@ final class WithdrawalReconciliationService
             || (isset($details['destination_type'])
                 && ($row->method->value !== 'bank_transfer' || $details['destination_type'] !== 'bank_account'))
             || (isset($details['method']) && $this->gateway($details['method']) !== $this->gateway($row->method->value))) {
+            // A withdrawal requested against a SAVED, verified bank account (member_bank_account_id)
+            // stores only a non-secret snapshot in payout_details - bank_code, account_name and
+            // account_last4 - or nothing at all (the API sends []). That snapshot has no account
+            // number, so the check above refused every such withdrawal here, and the independent
+            // checker could neither inspect the destination nor apply EITHER outcome. The real
+            // destination is the saved account the row points at, so resolve it from there. The
+            // refusal below still applies to every shape that is not exactly that.
+            $saved = $this->savedAccountDestination($row, $details);
+            if ($saved !== null) {
+                return $saved;
+            }
+
             throw new WithdrawalReconciliationException('payout_schema_requires_private_adapter_review');
         }
 
         return $details;
+    }
+
+    /**
+     * Destination of a withdrawal that was requested against a saved bank account.
+     *
+     * Read-only: nothing is written and payout_details (which the terms fingerprint covers) is never
+     * altered. Returns null - and the caller keeps refusing - unless ALL of these hold:
+     *   - the withdrawal is a bank-transfer-rail row that links member_bank_account_id,
+     *   - payout_details is empty or exactly the snapshot shape this codebase writes
+     *     (bank_code / account_name / account_last4) and every value present agrees with the account,
+     *   - the saved account exists (not removed) and belongs to the withdrawal's own user.
+     *
+     * @param  mixed  $details  the raw payout_details attribute
+     * @return array<string, string>|null
+     */
+    private function savedAccountDestination(Withdrawal $row, mixed $details): ?array
+    {
+        if ($this->gateway($row->method->value) !== 'bank_transfer') {
+            return null;
+        }
+        $accountId = $row->member_bank_account_id;
+        if (! is_int($accountId) && ! (is_string($accountId) && ctype_digit($accountId))) {
+            return null;
+        }
+        if ($details === null) {
+            $details = [];
+        }
+        if (! is_array($details) || array_diff(array_keys($details), ['bank_code', 'account_name', 'account_last4']) !== []) {
+            return null;
+        }
+
+        $account = MemberBankAccount::query()->find((int) $accountId);
+        if (! $account instanceof MemberBankAccount || (int) $account->member_id !== (int) $row->user_id) {
+            return null;
+        }
+
+        $bankCode = trim((string) $account->bank_code);
+        $accountName = trim((string) $account->account_name);
+        $accountNumber = trim((string) $account->account_number);
+        if ($bankCode === '' || $accountName === '' || $accountNumber === '' || strlen($accountNumber) > 500) {
+            return null;
+        }
+        // Every snapshot value that is present must be exactly what the saved account holds.
+        foreach (['bank_code' => $bankCode, 'account_name' => $accountName, 'account_last4' => (string) $account->last4] as $key => $expected) {
+            if (array_key_exists($key, $details) && (! is_string($details[$key]) || ! hash_equals($expected, $details[$key]))) {
+                return null;
+            }
+        }
+
+        return [
+            'destination_type' => 'bank_account',
+            'bank_code' => $bankCode,
+            'account_name' => $accountName,
+            'account_number' => $accountNumber,
+        ];
     }
 
     /** Unique SQL binding serializes reuse across different wallets within this lane. */

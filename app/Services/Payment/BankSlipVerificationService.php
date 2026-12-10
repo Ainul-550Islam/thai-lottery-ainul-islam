@@ -196,8 +196,10 @@ final class BankSlipVerificationService
         if ($matchingDeposit === false) {
             return $this->recordResult($user, $result, $claimed->toString(), $scanRecordId, SlipVerificationStatus::Rejected, 'deposit_mismatch', null, false);
         }
+        // (Changed.) Only a still-PENDING deposit is auto-credited: one that staff already approved goes to review.
         $canAutoCredit = (bool) config('slip_verification.auto_credit', false)
             && $matchingDeposit instanceof Deposit
+            && $matchingDeposit->status === DepositStatus::Pending
             && $fraud->decision === FraudDecision::ALLOW;
         // Persist a reviewable state before the credit transaction. If the worker dies
         // after provider verification but before wallet settlement, staff still have a
@@ -240,7 +242,10 @@ final class BankSlipVerificationService
                     || $deposit->currency !== Currency::THB
                     || (int) $deposit->user_id !== (int) $user->getKey()
                     || bccomp((string) $deposit->amount, $result->amount, 2) !== 0
-                    || ($deposit->provider_reference !== null && $deposit->provider_reference !== $result->transRef)) {
+                    // A deposit started through PaymentInitiationService carries its own checkout
+                    // reference (BANK-SLIP-<reference_number>), not the slip's. Accept that too;
+                    // BankSlipDepositSettlement::complete() settles it through its Payment row.
+                    || ! BankSlipDepositSettlement::referenceCompatible($deposit, $result->transRef)) {
                     throw FinancialException::withCode('slip_deposit_no_longer_creditable', 'The matched deposit changed and requires manual review.');
                 }
                 if ($deposit->status === DepositStatus::Pending) {
@@ -249,15 +254,20 @@ final class BankSlipVerificationService
                 if (! in_array($deposit->status, [DepositStatus::Approved, DepositStatus::Processing, DepositStatus::Confirmed], true)) {
                     throw FinancialException::withCode('slip_deposit_no_longer_creditable', 'The matched deposit is not in a creditable state.');
                 }
-                $this->completionService()->complete($deposit, options: [
-                    'provider' => PaymentMethod::BankTransfer->value,
-                    'provider_reference' => $result->transRef,
-                    'description' => 'Bank slip deposit '.$deposit->reference_number,
-                    'metadata' => [
+                // Same completion as before for a deposit with no reference / the slip's own
+                // reference; for a deposit holding its own checkout reference the helper captures
+                // that deposit's Payment first (DepositIntegrityGuard requires it Captured).
+                app(BankSlipDepositSettlement::class)->complete(
+                    $deposit,
+                    $result->transRef,
+                    'Bank slip deposit '.$deposit->reference_number,
+                    [
                         'payment_rail' => 'bank_slip_verification',
                         'slip_trans_ref_hash' => hash('sha256', $result->transRef),
                     ],
-                ]);
+                    null,
+                    $this->completionService(),
+                );
                 $current->forceFill([
                     'status' => SlipVerificationStatus::Credited,
                     'deposit_id' => $deposit->getKey(),
@@ -454,7 +464,11 @@ final class BankSlipVerificationService
         $maskedSuffix = ProviderAccountMask::lastFourIfExposed($result->receiverAccountMasked);
         $actualSuffix = $maskedSuffix === '' ? '' : substr($maskedSuffix, -4);
         $actualName = self::normaliseName($result->receiverName);
-        if ($actualBank === '' || strlen($actualSuffix) !== 4 || $actualName === '') {
+        // (Changed.) A slip whose mask does not end in four visible digits used to be refused here
+        // outright. It may still be matched below, position by position, against the operator's
+        // full account number (never against a guessed suffix).
+        $actualPattern = $result->receiverAccountPattern;
+        if ($actualBank === '' || ($actualSuffix === '' && $actualPattern === '') || $actualName === '') {
             return false;
         }
         foreach ($accounts as $account) {
@@ -467,24 +481,68 @@ final class BankSlipVerificationService
             $expectedSuffixLength = strlen($expectedDigits);
             if ($expectedBank !== '' && $expectedBank === $actualBank
                 && $expectedSuffixLength === 4
-                && strlen($actualSuffix) >= $expectedSuffixLength
+                && strlen($actualSuffix) === 4
                 && hash_equals($expectedDigits, substr($actualSuffix, -$expectedSuffixLength))
                 && $expectedName !== '' && hash_equals($expectedName, $actualName)) {
                 return true;
+            }
+
+            // (Added.) Positional match of the bank's printed mask against the FULL account
+            // number. Same bank and same account-holder name are required exactly as above, and at
+            // least four digits must be visible and equal at the same positions (see
+            // ProviderAccountMask::fitsAccountNumber()).
+            if ($actualPattern !== ''
+                && $expectedBank !== '' && $expectedBank === $actualBank
+                && $expectedName !== '' && hash_equals($expectedName, $actualName)) {
+                $fullAccount = $this->expectedFullAccountNumber($account, $expectedDigits);
+                if ($fullAccount !== '' && ProviderAccountMask::fitsAccountNumber($actualPattern, $fullAccount)) {
+                    return true;
+                }
             }
         }
 
         return false;
     }
 
+    /**
+     * (Added.) The complete receiving account number for one configured receiving account, or ''.
+     *
+     * Either the optional "account_number" key of that SLIP_VERIFICATION_RECEIVING_ACCOUNTS entry,
+     * or - for the common single-account deployment - the operator's own account number that the
+     * payment page shows to players (BANK_TRANSFER_ACCOUNT_NUMBER), but only when it ends with the
+     * entry's configured last four digits. Both values are operator configuration; nothing here
+     * comes from a request or from a provider response.
+     *
+     * @param array<string, mixed> $account
+     */
+    private function expectedFullAccountNumber(array $account, string $configuredLastDigits): string
+    {
+        $configured = preg_replace('/\D+/', '', (string) ($account['account_number'] ?? '')) ?? '';
+        if ($configured !== '') {
+            return $configured;
+        }
+
+        $settlement = preg_replace('/\D+/', '', (string) config('payment.gateways.bank_transfer.settlement.account_number', '')) ?? '';
+
+        return ($settlement !== '' && $configuredLastDigits !== '' && str_ends_with($settlement, $configuredLastDigits))
+            ? $settlement
+            : '';
+    }
+
     private function resolvePendingDeposit(User $user, \App\DTOs\Payment\SlipVerificationResult $result, ?Deposit $provided): Deposit|false|null
     {
         if ($provided instanceof Deposit) {
             $deposit = Deposit::query()->find($provided->getKey());
+            // (Changed.) A deposit that staff already approved but nothing has credited yet still waits for its slip, so
+            // it is accepted here as well as a pending one. Such a slip is only ever RECORDED FOR STAFF REVIEW, never
+            // auto-credited (see $canAutoCredit below); staff then credit it through "Approve & credit".
+            // Before: the slip was recorded as Rejected 'deposit_mismatch' and could never be approved.
             if (! $deposit instanceof Deposit || (int) $deposit->user_id !== (int) $user->getKey()
-                || $deposit->method !== PaymentMethod::BankTransfer || $deposit->status !== DepositStatus::Pending
+                || $deposit->method !== PaymentMethod::BankTransfer
+                || ! in_array($deposit->status, [DepositStatus::Pending, DepositStatus::Approved], true)
+                || $deposit->financial_transaction_id !== null
                 || $deposit->currency !== Currency::THB || bccomp((string) $deposit->amount, $result->amount, 2) !== 0
-                || ($deposit->provider_reference !== null && $deposit->provider_reference !== $result->transRef)) {
+                || ! BankSlipDepositSettlement::referenceCompatible($deposit, $result->transRef)) {
                 return false;
             }
 
