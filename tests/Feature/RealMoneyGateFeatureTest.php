@@ -41,10 +41,15 @@ use Tests\TestCase;
  * -----------------------------------------------
  * `Tests\TestCase::setUp()` opens the gate (`real_money.enabled = true`) so the
  * money-path suites can run, but phpunit.xml configures no licence, no gateway
- * credentials and no `FIELD_ENCRYPTION_KEY`, and `config/filesystems.php` declares
- * only `local` and `public`. An open gate over that configuration is therefore
- * genuinely not ready, and these tests assert that as the correct answer rather
- * than working around it. A suite that had to invent a fully licensed, fully
+ * credentials and no `FIELD_ENCRYPTION_KEY`. An open gate over that configuration
+ * is therefore genuinely not ready, and these tests assert that as the correct
+ * answer rather than working around it.
+ *
+ * The upload custody disks (`quarantine`, `private`) ARE declared in
+ * `config/filesystems.php`, so the custody check passes by default. The two tests
+ * that exercise its WARN / FAIL branches remove those disks with `config()` for the
+ * duration of the test (see `withoutCustodyDisks()`), which is the exact state of a
+ * deployment whose `filesystems.php` predates them. A suite that had to invent a fully licensed, fully
  * credentialed deployment in order to see a PASS would be testing its own fixture.
  */
 final class RealMoneyGateFeatureTest extends TestCase
@@ -126,6 +131,18 @@ final class RealMoneyGateFeatureTest extends TestCase
         return $counts;
     }
 
+    /**
+     * Simulate a `config/filesystems.php` that does not declare the upload
+     * custody disks. Only the runtime config of THIS test is changed.
+     */
+    private function withoutCustodyDisks(): void
+    {
+        $disks = (array) config('filesystems.disks', []);
+        unset($disks['quarantine'], $disks['private']);
+
+        config(['filesystems.disks' => $disks]);
+    }
+
     // =====================================================================
 
     public function test_the_control_surface_resolves_and_is_not_a_shared_instance(): void
@@ -149,6 +166,7 @@ final class RealMoneyGateFeatureTest extends TestCase
     public function test_a_closed_gate_reports_no_blocking_failure_and_skips_the_launch_only_checks(): void
     {
         config(['real_money.enabled' => false]);
+        $this->withoutCustodyDisks();
 
         $report = $this->readiness()->report();
 
@@ -206,9 +224,10 @@ final class RealMoneyGateFeatureTest extends TestCase
 
     public function test_the_kyc_custody_disk_gap_blocks_exactly_when_money_can_move(): void
     {
-        // config/filesystems.php declares only `local` and `public`, while
         // UploadQuarantineService and UploadScanService resolve `quarantine` and
-        // fall back to `private`. This check is what makes that visible.
+        // fall back to `private`. A filesystems.php that does not declare them is
+        // simulated here; this check is what makes that visible.
+        $this->withoutCustodyDisks();
         config(['real_money.enabled' => true]);
         $open = $this->check('report', RealMoneyTechnicalReadinessService::CHECK_UPLOAD_CUSTODY_DISKS);
         self::assertSame(CheckResult::FAIL, $open->status);
@@ -230,6 +249,21 @@ final class RealMoneyGateFeatureTest extends TestCase
 
         $declared = $this->check('report', RealMoneyTechnicalReadinessService::CHECK_UPLOAD_CUSTODY_DISKS);
         self::assertSame(CheckResult::PASS, $declared->status);
+        self::assertArrayNotHasKey(RealMoneyTechnicalReadinessService::CHECK_UPLOAD_CUSTODY_DISKS, $this->readiness()->blockingFailures());
+    }
+
+    public function test_the_custody_disks_declared_by_the_application_config_pass_with_the_gate_open(): void
+    {
+        // No simulation here: this is the application's own config/filesystems.php.
+        // It must declare both disks, otherwise the first KYC upload on a live
+        // deployment throws "Disk [quarantine] does not have a configured driver".
+        config(['real_money.enabled' => true]);
+
+        $check = $this->check('report', RealMoneyTechnicalReadinessService::CHECK_UPLOAD_CUSTODY_DISKS);
+
+        self::assertSame(CheckResult::PASS, $check->status, $check->message);
+        self::assertArrayHasKey('quarantine', (array) config('filesystems.disks'));
+        self::assertArrayHasKey('private', (array) config('filesystems.disks'));
         self::assertArrayNotHasKey(RealMoneyTechnicalReadinessService::CHECK_UPLOAD_CUSTODY_DISKS, $this->readiness()->blockingFailures());
     }
 
