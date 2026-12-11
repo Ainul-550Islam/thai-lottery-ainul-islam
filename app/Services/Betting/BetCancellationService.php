@@ -251,6 +251,21 @@ class BetCancellationService
                 ],
             );
 
+            // 3a. FREE BET. A bet paid for by a voucher had its stake credited into the wallet
+            //     as a promotion in the purchase transaction, and the refund above has just
+            //     put the stake back as well. The promotion is taken out again here, in the
+            //     same transaction, so cancelling a free bet returns nothing in cash: a
+            //     voucher can never be converted into money by cancelling the bet it paid
+            //     for. The decision comes from the ledger row the purchase wrote, not from
+            //     any column stamped after the purchase committed. An ordinary bet has no
+            //     such row and this is a single indexed lookup that finds nothing.
+            $purchaseWallets = app(BetPurchaseWalletService::class);
+            $promoCredit = $purchaseWallets->promoCreditFor((int) $bet->getKey());
+
+            if ($promoCredit !== null) {
+                $purchaseWallets->clawBackPromoForBet($wallet, $promoCredit, $bet);
+            }
+
             // 3b. The claim is now revoked AND backed by this exact refund, so the
             //     capacity can go back to the pool. Release happens after the claim
             //     update on purpose: the ownership floor refuses to free capacity a

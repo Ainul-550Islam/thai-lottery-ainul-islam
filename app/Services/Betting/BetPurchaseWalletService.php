@@ -279,6 +279,141 @@ final class BetPurchaseWalletService
         }
     }
 
+    // ----------------------------------------------------------------------
+    // Free-bet (voucher) funding
+    //
+    // A free-bet stake is paid by a voucher, not by the player. The purchase engine
+    // proves every bet against exactly one original wallet debit (the ownership claim,
+    // the sealed receipt and the replay proof all hold a NOT NULL foreign key to it), so
+    // the debit is not skipped. Instead the voucher's worth is credited into the locked
+    // wallet as a promotional credit in the SAME database transaction, immediately before
+    // the ordinary debit consumes it: the player's cash is unchanged, and the ledger
+    // records both movements.
+    //
+    //   promo credit   Dr 3000 adjustment-equity / Cr 2000 player liability  (type Bonus)
+    //   bet debit      Dr 2000 player liability  / Cr 4000 bet revenue       (type BetDebit)
+    //
+    // Promotional credits already post against the adjustment-equity account in this
+    // project (coupons and loyalty rewards), so no new account is introduced.
+    //
+    // Both keys are derived from the bet id, so the cancellation path can recompute them
+    // without reading any column that is written after the purchase commits.
+    // ----------------------------------------------------------------------
+
+    /**
+     * The idempotency key of the promotional credit that funded a bet's stake.
+     */
+    public function promoCreditKeyFor(int $betId): string
+    {
+        return 'bet_promo:'.hash('sha256', 'bet_promo|'.$betId);
+    }
+
+    /**
+     * The idempotency key of the debit that takes that credit back on cancellation.
+     */
+    public function promoClawbackKeyFor(int $betId): string
+    {
+        return 'bet_promo_clawback:'.hash('sha256', 'bet_promo_clawback|'.$betId);
+    }
+
+    /**
+     * The promotional credit that funded this bet, or null for every bet that was paid
+     * for with the player's own money.
+     *
+     * The answer comes from the ledger rows written inside the purchase transaction, not
+     * from bets.funding_source, which is stamped after that transaction commits.
+     */
+    public function promoCreditFor(int $betId): ?FinancialTransaction
+    {
+        $credit = FinancialTransaction::withTrashed()
+            ->where('idempotency_key', $this->promoCreditKeyFor($betId))
+            ->first();
+
+        return $credit instanceof FinancialTransaction ? $credit : null;
+    }
+
+    /**
+     * Credit a voucher-funded stake into the locked wallet as a promotional credit.
+     *
+     * Must run in the purchase transaction, after the bet exists and immediately before
+     * debitForBet().
+     *
+     * @param  array<string, mixed>  $metadata
+     *
+     * @throws BetPurchaseException
+     */
+    public function creditPromoForBet(Wallet $lockedWallet, Money $stake, Bet $bet, array $metadata = []): FinancialTransaction
+    {
+        $this->assertInsideTransaction('credit a free-bet promotion for a bet');
+
+        try {
+            return $this->wallets->credit(
+                wallet: $lockedWallet,
+                amount: $stake,
+                type: FinancialTransactionType::Bonus,
+                idempotencyKey: $this->promoCreditKeyFor((int) $bet->getKey()),
+                options: [
+                    'description' => sprintf('Free-bet funding for bet %s', (string) $bet->bet_number),
+                    // NO reference to the Bet, on purpose. The ownership proof requires that the
+                    // transactions referencing a bet are exactly its original debit and its
+                    // refund, and refuses anything else, as do the cashback and commission
+                    // lookups keyed on that reference. A promotion is an adjustment, which has no
+                    // domain record of its own; it is found through its derived key (see
+                    // promoCreditFor) and carries the bet id in its metadata.
+                    'metadata' => $metadata + ['promo_funding' => 'free_bet', 'bet_id' => (int) $bet->getKey()],
+                ],
+            );
+        } catch (FinancialException $exception) {
+            throw BetPurchaseException::withCode(
+                'bet_purchase_promo_credit_failed',
+                sprintf('The free-bet funding credit for this bet failed: %s', $exception->getMessage()),
+                ['wallet_id' => (int) $lockedWallet->getKey(), 'bet_id' => (int) $bet->getKey(), 'stake' => $stake->toString()],
+                $exception,
+            );
+        }
+    }
+
+    /**
+     * Take a bet's promotional credit back, in the same transaction as the stake refund.
+     *
+     * A cancelled free bet refunds the stake into the wallet exactly as any other bet
+     * does; this debit removes the same amount again, so a voucher can never be turned
+     * into cash by cancelling the bet it paid for. It is the exact mirror of the credit:
+     * type Adjustment (which may move either side) posts against the same
+     * adjustment-equity account.
+     *
+     * @throws BetPurchaseException
+     */
+    public function clawBackPromoForBet(Wallet $lockedWallet, FinancialTransaction $promoCredit, Bet $bet): FinancialTransaction
+    {
+        $this->assertInsideTransaction('claw back a free-bet promotion for a cancelled bet');
+
+        try {
+            return $this->wallets->debit(
+                wallet: $lockedWallet,
+                amount: Money::of(bcadd((string) $promoCredit->amount, '0', 2), $lockedWallet->currency),
+                type: FinancialTransactionType::Adjustment,
+                idempotencyKey: $this->promoClawbackKeyFor((int) $bet->getKey()),
+                options: [
+                    'description' => sprintf('Free-bet funding returned for cancelled bet %s', (string) $bet->bet_number),
+                    // No reference to the Bet, for the reason given on creditPromoForBet().
+                    'metadata' => [
+                        'promo_funding' => 'free_bet_clawback',
+                        'bet_id' => (int) $bet->getKey(),
+                        'promo_credit_transaction_id' => (int) $promoCredit->getKey(),
+                    ],
+                ],
+            );
+        } catch (FinancialException $exception) {
+            throw BetPurchaseException::withCode(
+                'bet_purchase_promo_clawback_failed',
+                sprintf('Taking the free-bet funding back for a cancelled bet failed: %s', $exception->getMessage()),
+                ['wallet_id' => (int) $lockedWallet->getKey(), 'bet_id' => (int) $bet->getKey()],
+                $exception,
+            );
+        }
+    }
+
     /**
      * Whether the project requires an active wallet to bet.
      */

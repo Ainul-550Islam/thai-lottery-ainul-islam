@@ -137,10 +137,14 @@ final class BetPurchaseService implements BetAmendmentReplacement
         // The spend happens AFTER validation (a refused request must cost no voucher) and
         // BEFORE the money transaction: the voucher lane may not share this database's
         // transaction, so the compensation below - not a rollback - is what makes it safe.
-        $voucherSpend = $this->spendFreeBetVoucher($data, $freeBetVoucherId, $idempotencyKey);
+        $voucherSpend = $this->spendFreeBetVoucher($data, $freeBetVoucherId, $idempotencyKey, $context->stakeMoney()->toString());
 
         try {
-            return $this->transaction->execute($context);
+            // A voucher-paid stake is funded inside the purchase transaction (see
+            // BetPurchaseTransactionService): the voucher's worth is credited and consumed by
+            // the ordinary debit, so the player's cash does not move. For every purchase
+            // without a voucher $voucherSpend is null and the call is the one it always was.
+            return $this->transaction->execute($context, null, $voucherSpend !== null);
         } catch (BetPurchaseConcurrencyException $exception) {
             if (! $exception->isIdempotentRace()) {
                 $this->giveBackFreeBetVoucher($voucherSpend, $idempotencyKey, $exception->getMessage());
@@ -168,7 +172,7 @@ final class BetPurchaseService implements BetAmendmentReplacement
      *
      * @throws \App\Exceptions\LotteryGameException game_funding_unavailable
      */
-    private function spendFreeBetVoucher(BetPurchaseData $data, ?string $freeBetVoucherId, string $idempotencyKey): ?array
+    private function spendFreeBetVoucher(BetPurchaseData $data, ?string $freeBetVoucherId, string $idempotencyKey, string $stake): ?array
     {
         if ($freeBetVoucherId === null || trim($freeBetVoucherId) === '') {
             return null;
@@ -180,7 +184,22 @@ final class BetPurchaseService implements BetAmendmentReplacement
 
         // Read-only first: a voucher that cannot fund this bet must be refused before it is
         // touched, and the refusal names the voucher lane's own reason.
-        $adapter->validateUsable($userId, $freeBetVoucherId);
+        $voucher = $adapter->validateUsable($userId, $freeBetVoucherId);
+
+        // The voucher must cover the stake it is about to pay. The purchase credits exactly
+        // the stake as promotional funding, so a voucher worth less than the stake would
+        // otherwise let the operator pay more than the voucher is worth. The lane checks
+        // this too; it is repeated here because this service is the one that spends.
+        $coverage = $adapter->coversStake($voucher, $stake);
+
+        if ($coverage !== null) {
+            throw \App\Exceptions\LotteryGameException::fundingUnavailable($coverage, [
+                'voucher_id' => $freeBetVoucherId,
+                'stake' => $stake,
+                'voucher_value' => $voucher['value'] ?? null,
+            ]);
+        }
+
         $adapter->consume($userId, $freeBetVoucherId, $idempotencyKey);
 
         return ['voucher_id' => $freeBetVoucherId, 'user_id' => $userId];

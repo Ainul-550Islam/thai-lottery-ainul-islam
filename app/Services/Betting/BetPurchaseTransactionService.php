@@ -97,11 +97,18 @@ final class BetPurchaseTransactionService
     /**
      * Execute the whole purchase atomically.
      *
+     * @param  bool  $promoFunded  true only when a free-bet voucher has already paid for this
+     *                             stake. The voucher's worth is then credited into the wallet as a
+     *                             promotion inside this same transaction and consumed by the
+     *                             ordinary debit, so the player's cash does not move. false (the
+     *                             default, and the value of every pre-existing caller) leaves the
+     *                             purchase exactly as it was.
+     *
      * @throws BetPurchaseConcurrencyException when a concurrent identical request won,
      *                                         or when contention could not be resolved
      * @throws BetPurchaseException on any refusal; nothing is persisted
      */
-    public function execute(BetPurchaseContext $context, ?\App\Services\Betting\BetAmendmentPermit $permit = null): BetPurchaseResult
+    public function execute(BetPurchaseContext $context, ?\App\Services\Betting\BetAmendmentPermit $permit = null, bool $promoFunded = false): BetPurchaseResult
     {
         $this->assertNotAlreadyInTransaction();
 
@@ -117,7 +124,7 @@ final class BetPurchaseTransactionService
         for ($attempt = 1; ; $attempt++) {
             try {
                 return DB::transaction(
-                    fn (): BetPurchaseResult => $this->purchase($context, $permit),
+                    fn (): BetPurchaseResult => $this->purchase($context, $permit, $promoFunded),
                     1,
                 );
             } catch (QueryException $exception) {
@@ -140,7 +147,7 @@ final class BetPurchaseTransactionService
      * @throws BetPurchaseConcurrencyException
      * @throws BetPurchaseException
      */
-    private function purchase(BetPurchaseContext $context, ?\App\Services\Betting\BetAmendmentPermit $permit = null): BetPurchaseResult
+    private function purchase(BetPurchaseContext $context, ?\App\Services\Betting\BetAmendmentPermit $permit = null, bool $promoFunded = false): BetPurchaseResult
     {
         // 1. Wallet row lock. First lock on every path.
         $wallet = $this->wallets->lockForDebit($context->walletId(), $context->currency());
@@ -175,8 +182,12 @@ final class BetPurchaseTransactionService
         // call is the authoritative, concurrency-safe decision.
         $this->admission->assertAllowed($context, $wallet);
 
-        // 4. Affordability, against the locked row.
-        $this->wallets->assertSufficientBalance($wallet, $context->stakeMoney());
+        // 4. Affordability, against the locked row. A voucher-funded stake is paid by the
+        // voucher, so the player's cash balance is not the test; the debit below still
+        // refuses if the wallet cannot cover it after the promotional credit.
+        if (! $promoFunded) {
+            $this->wallets->assertSufficientBalance($wallet, $context->stakeMoney());
+        }
 
         // 5. Risk capacity, under the number_limits row lock. No bypass exists.
         $reservation = $this->risk->reserve($context);
@@ -197,6 +208,16 @@ final class BetPurchaseTransactionService
         // 8. The ticket, then the link.
         $ticket = $this->tickets->create($context);
         $bet = $this->bets->attachTicket($bet, $ticket);
+
+        // 8b. Free-bet funding. The voucher's worth enters the wallet as a promotional credit
+        // and the debit below consumes it, in this same transaction: net cash effect nil, both
+        // movements on the ledger. Skipped entirely for every ordinary purchase.
+        if ($promoFunded) {
+            $this->wallets->creditPromoForBet($wallet, $context->stakeMoney(), $bet, [
+                'ticket_id' => (int) $ticket->getKey(),
+                'bet_idempotency_key' => $context->betIdempotencyKey,
+            ]);
+        }
 
         // 9. The money. Phase 2.1 debits, posts the ledger and asserts its own balance.
         $transaction = $this->wallets->debitForBet(

@@ -248,10 +248,14 @@ final class FreeBetFlowTest extends GameLaneTestCase
         $this->assertSame((int) self::VOUCHER, (int) $bet->free_bet_voucher_id);
         $this->assertSame('123', (string) $bet->game_number, 'the game facts sit beside the bet, not inside its rules');
 
-        // 4. THE LANE MOVED NO MONEY OF ITS OWN. The only balance change is Batch 1's
-        //    ordinary stake debit from the purchase path - one transaction, no credit.
-        $this->assertSame('990.00', bcadd((string) $wallet->fresh()->balance, '0', 2));
-        $this->assertSame(1, FinancialTransaction::query()->count(), 'exactly one transaction: the stake debit');
+        // 4. THE VOUCHER PAID FOR THE BET, NOT THE PLAYER. The purchase path credits the
+        //    voucher's worth into the wallet as a promotion and the ordinary stake debit
+        //    consumes it in the same transaction: the player's cash is unchanged and the
+        //    ledger holds both movements. (This assertion used to read 990.00 - the stake
+        //    debited from cash as well as the voucher spent - which is the design weakness
+        //    proven by tests/Poc P7. See FreeBetPromoFundingTest for the full ledger proof.)
+        $this->assertSame('1000.00', bcadd((string) $wallet->fresh()->balance, '0', 2));
+        $this->assertSame(2, FinancialTransaction::query()->count(), 'two transactions: the promotional credit and the stake debit');
         $this->assertSame(
             0,
             FinancialTransaction::query()->where('type', \App\Enums\FinancialTransactionType::Payout->value)->count(),
@@ -277,8 +281,9 @@ final class FreeBetFlowTest extends GameLaneTestCase
 
         $this->assertSame(1, Bet::query()->count(), 'one bet, however many times the client retries');
         $this->assertSame(1, $provider->consumeCount(), 'one voucher spend, however many times the client retries');
-        // One stake left the wallet, not two.
-        $this->assertSame('990.00', bcadd((string) $wallet->fresh()->balance, '0', 2));
+        // The voucher paid, so no cash left the wallet - and a retry did not fund it twice.
+        $this->assertSame('1000.00', bcadd((string) $wallet->fresh()->balance, '0', 2));
+        $this->assertSame(2, FinancialTransaction::query()->count(), 'one credit and one debit, however many times the client retries');
     }
 
     public function test_a_voucher_that_does_not_cover_the_stake_is_refused_before_anything_is_spent(): void
@@ -358,10 +363,16 @@ final class FreeBetFlowTest extends GameLaneTestCase
 
     public function test_a_purchase_failure_after_the_spend_gives_the_voucher_back(): void
     {
-        // An empty wallet: the reservation succeeds (it is a liability decision, not a
-        // funding one) and the spend happens, then Batch 1 refuses the purchase for want of
-        // funds. This is the only order in which compensation can be exercised, and it is
-        // the order that matters: the voucher must come back.
+        // The lane's reservation succeeds, the voucher is spent, the promotional credit and the
+        // stake debit are both written - and THEN the purchase fails: the moment the bet is
+        // promoted to Active (the last step of the purchase transaction) an injected failure
+        // is thrown. This is the harshest order in which compensation can be exercised, and
+        // the one that matters: the voucher must come back, and the credit and the debit must
+        // be rolled back TOGETHER, so no promotional money is left in the wallet.
+        //
+        // The wallet is empty on purpose. A free bet needs no cash, so an empty wallet is no
+        // longer a way to make a purchase fail (this test used to rely on that); the failure
+        // is injected instead, and the empty wallet shows the stake was never the problem.
         $lane = $this->openLane('lane_game');
         $player = $this->player('0.00');
 
@@ -369,11 +380,18 @@ final class FreeBetFlowTest extends GameLaneTestCase
 
         $provider = $this->installProvider('10.00');
 
+        Bet::updating(static function (Bet $bet): void {
+            if ($bet->isDirty('status') && $bet->status === BetStatus::Active) {
+                throw new \RuntimeException('injected failure after the debit');
+            }
+        });
+
         try {
             $this->placeFreeBet($player['user'], $lane['draw'], 'freebet-unfunded');
-            $this->fail('a purchase with no funds must fail even when a voucher funded the bet');
+            $this->fail('the injected failure must refuse the purchase');
         } catch (\Throwable $e) {
             $this->assertNotInstanceOf(\PHPUnit\Framework\AssertionFailedError::class, $e);
+            $this->assertSame('injected failure after the debit', $e->getMessage());
         }
 
         $this->assertSame(1, $provider->consumeCount(), 'the spend did happen');
@@ -386,6 +404,11 @@ final class FreeBetFlowTest extends GameLaneTestCase
 
         $this->assertNothingWasPlaced();
         $this->assertSame('0.00', bcadd((string) $player['wallet']->fresh()->balance, '0', 2));
+        $this->assertSame(
+            0,
+            FinancialTransaction::query()->count(),
+            'the promotional credit and the debit were rolled back together - no promotional money is left in the wallet',
+        );
     }
 
     // =========================================================================
