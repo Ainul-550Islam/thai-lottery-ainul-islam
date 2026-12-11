@@ -191,6 +191,101 @@ return [
                     'schema_version' => 'v1',
                 ],
             ],
+
+            'pcso_6d' => [
+                'code' => 'pcso_6d',
+                'name' => 'PCSO 6D',
+                'digits' => 6,
+                'timezone' => 'Asia/Manila',
+
+                // The published PCSO schedule: Tuesday, Thursday and Saturday at 9:00 PM Philippine time.
+                'draw_cron' => ['0 21 * * 2,4,6'],
+                'cutoff_seconds' => 300,
+
+                'bet_types' => [
+                    // p = 1/1000000  ->  0.000001 * 900000 = 0.9000
+                    'exact_6d' => [
+                        'selection_digits' => 6,
+                        'match_mode' => 'exact',
+                        'payout_multiplier' => '900000',
+                    ],
+                    // p = 1/100000  ->  0.00001 * 90000 = 0.9000
+                    'prefix_5d' => [
+                        'selection_digits' => 5,
+                        'match_mode' => 'prefix',
+                        'payout_multiplier' => '90000',
+                    ],
+                    // p = 1/100000  ->  0.00001 * 90000 = 0.9000
+                    'suffix_5d' => [
+                        'selection_digits' => 5,
+                        'match_mode' => 'suffix',
+                        'payout_multiplier' => '90000',
+                    ],
+                    // p = 1/10000  ->  0.0001 * 9000 = 0.9000
+                    'prefix_4d' => [
+                        'selection_digits' => 4,
+                        'match_mode' => 'prefix',
+                        'payout_multiplier' => '9000',
+                    ],
+                    // p = 1/10000  ->  0.0001 * 9000 = 0.9000
+                    'suffix_4d' => [
+                        'selection_digits' => 4,
+                        'match_mode' => 'suffix',
+                        'payout_multiplier' => '9000',
+                    ],
+                    // p = 1/1000  ->  0.001 * 900 = 0.9000
+                    'prefix_3d' => [
+                        'selection_digits' => 3,
+                        'match_mode' => 'prefix',
+                        'payout_multiplier' => '900',
+                    ],
+                    // p = 1/1000  ->  0.001 * 900 = 0.9000
+                    'suffix_3d' => [
+                        'selection_digits' => 3,
+                        'match_mode' => 'suffix',
+                        'payout_multiplier' => '900',
+                    ],
+                    // p = 1/100  ->  0.01 * 90 = 0.9000
+                    'prefix_2d' => [
+                        'selection_digits' => 2,
+                        'match_mode' => 'prefix',
+                        'payout_multiplier' => '90',
+                    ],
+                    // p = 1/100  ->  0.01 * 90 = 0.9000
+                    'suffix_2d' => [
+                        'selection_digits' => 2,
+                        'match_mode' => 'suffix',
+                        'payout_multiplier' => '90',
+                    ],
+                ],
+
+                'min_stake' => '10.00',
+                'max_stake' => '1000.00',
+                // One 6-digit line at 900000x pays 900,000 per 1.00 staked, so the caps are sized so a minimum stake fits.
+                'max_liability_per_draw' => '50000000.00',
+                'max_liability_per_number' => '10000000.00',
+
+                'rules_status' => 'unverified',
+
+                'settlement_market_key' => '3d_direct',
+
+                // A 6-digit result is the boundary's first prize as it stands; the last two digits are the bottom two.
+                'publication_bridge' => [
+                    'first_prize' => 'digits',
+                    'bottom_two' => 'last:2',
+                ],
+
+                'result_source' => [
+                    'driver' => 'official',
+                    'base_url' => 'https://uat-results.invalid/api',
+                    'latest_path' => '/latest',
+                    'by_draw_no_path' => '/draw/{draw_no}',
+                    'draw_no_field' => 'draw_no',
+                    'digits_field' => 'digits',
+                    'drawn_at_field' => 'drawn_at',
+                    'schema_version' => 'v1',
+                ],
+            ],
         ],
     ],
 ];

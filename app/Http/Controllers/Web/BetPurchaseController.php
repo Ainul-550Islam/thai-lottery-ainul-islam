@@ -8,6 +8,7 @@ use App\DTOs\Betting\BulkBetSelectionData;
 use App\Http\Requests\Web\BetPurchaseRequest;
 use App\Models\Draw;
 use App\Services\Betting\BulkBetService;
+use App\Services\LotteryGames\GameRegistry;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Support\Facades\Auth;
 
@@ -46,6 +47,16 @@ final class BetPurchaseController
         $draw = $request->resolveDraw();
 
         if (! $draw instanceof Draw) {
+            return response()->json([
+                'success' => false,
+                'message' => (string) trans('player.draw_selection_invalid'),
+            ], 422);
+        }
+
+        // A digit-game draw (Speed 88, Lao-Hanoi 4D ...) is bought through its own placement
+        // (POST /bet/{game}/purchase), which applies the lane's gates and liability caps. This bulk purchase knows
+        // none of them, so it must never be pointed at a lane draw, whatever draw_id a client posts.
+        if ($draw->game_type !== null && in_array((string) $draw->game_type, app(GameRegistry::class)->codes(), true)) {
             return response()->json([
                 'success' => false,
                 'message' => (string) trans('player.draw_selection_invalid'),

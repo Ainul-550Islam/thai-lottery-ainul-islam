@@ -198,6 +198,12 @@ Route::middleware(['auth', 'auth.session'])->group(function (): void {
     Route::get('/draws/{id}', [PlayerWebController::class, 'drawDetail'])->name('player.draws.detail');
 
     Route::get('/bet', [PlayerWebController::class, 'betSlip'])->name('player.bet');
+
+    // Place Bet: one page per game and per game type (/bet/{game}, /bet/{game}/{type}) and the digit-game slip
+    // purchase (POST /bet/{game}/purchase). The file registers its routes inside THIS group, so they carry the same
+    // session and activity middleware as player.bet, and the purchase carries the same money-moving floor as
+    // player.bets.purchase.
+    require base_path('routes/place-bet-games.php');
     Route::post('/bet/purchase', [BetPurchaseController::class, 'store'])
         ->middleware(['active', 'throttle:bet', 'adult', 'legal.current'])
         ->name('player.bets.purchase');

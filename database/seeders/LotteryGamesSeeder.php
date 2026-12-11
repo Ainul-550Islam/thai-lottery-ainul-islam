@@ -49,7 +49,7 @@ class LotteryGamesSeeder extends Seeder
      * block so that adding a game to config does not silently start registering
      * it: shipping a game is a decision, and it is made here in one visible list.
      */
-    private const GAMES = ['speed_88', 'lao_hanoi_4d'];
+    private const GAMES = ['speed_88', 'lao_hanoi_4d', 'pcso_6d'];
 
     public function run(): void
     {

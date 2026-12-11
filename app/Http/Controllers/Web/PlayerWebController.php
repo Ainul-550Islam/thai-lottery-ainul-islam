@@ -35,6 +35,7 @@ use App\Services\Compliance\SelfExclusionService;
 use App\Services\Finance\Money;
 use App\Services\Finance\WithdrawalRequestWithHoldService;
 use App\Services\Finance\WithdrawalService;
+use App\Services\LotteryGames\GameRegistry;
 use App\Services\Payment\PaymentGatewayManager;
 use App\Services\Payment\PaymentInitiationService;
 use App\Services\Security\ResponsibleGamingService;
@@ -267,7 +268,16 @@ final class PlayerWebController
         // under the draw lock by the purchase service. Never show a draw as
         // sellable solely because its mutable status still says "open".
         $clock = now();
+
+        // The digit games (Speed 88, Lao-Hanoi 4D ...) keep their draws in this same table, tagged by game_type.
+        // This page is GLO L6's, so it must never offer a lane draw as "the open draw" or list a lane draw's result:
+        // a lane draw is bought through the lane's own placement (POST /bet/{game}/purchase), which applies the
+        // lane's gates and liability caps, and this page's bulk purchase would bypass them.
+        $laneGameCodes = app(GameRegistry::class)->codes();
+        $notLaneDraw = static fn ($query) => $query->whereNull('game_type')->orWhereNotIn('game_type', $laneGameCodes);
+
         $openDraw = Draw::query()
+            ->where($notLaneDraw)
             ->where('status', DrawStatus::Open)
             ->where('betting_open_at', '<=', $clock)
             ->where('betting_close_at', '>', $clock)
@@ -305,6 +315,7 @@ final class PlayerWebController
         // panels. Nothing below feeds purchase, pricing or settlement.
         $bottomTwoKey = (string) config('lottery.results.bottom_two_metadata_key', 'bottom_two');
         $lastResults = Draw::query()
+            ->where($notLaneDraw)
             ->whereNotNull('result_published_at')
             ->with('result')
             ->orderByDesc('result_published_at')

@@ -319,5 +319,50 @@ return [
                 'schema_version' => 'REQUIRED_INPUT',
             ],
         ],
+
+        // PCSO 6D: structure only. Every money, schedule and legal value is REQUIRED_INPUT, so the game fails closed
+        // until the operator fills them in. Suggested multipliers are in docs/pcso-6d/pcso_6d.declaration.example.php;
+        // the house edge is the operator's decision.
+        'pcso_6d' => [
+            'code' => 'pcso_6d',
+            'name' => 'PCSO 6D',
+            'digits' => 6,
+            'timezone' => 'Asia/Manila',
+            // PCSO publishes the 6D draw as Tuesday, Thursday and Saturday at 9:00 PM Philippine time (pcso-gov.ph/Games/Lotto/6D.html,
+            // checked 2026-12-10). The cutoff before it is the operator's own decision and stays REQUIRED_INPUT.
+            'draw_cron' => ['0 21 * * 2,4,6'],
+            'cutoff_seconds' => 'REQUIRED_INPUT',
+            'bet_types' => [
+                'exact_6d' => ['selection_digits' => 6, 'match_mode' => 'exact', 'payout_multiplier' => 'REQUIRED_INPUT'],
+                'prefix_5d' => ['selection_digits' => 5, 'match_mode' => 'prefix', 'payout_multiplier' => 'REQUIRED_INPUT'],
+                'suffix_5d' => ['selection_digits' => 5, 'match_mode' => 'suffix', 'payout_multiplier' => 'REQUIRED_INPUT'],
+                'prefix_4d' => ['selection_digits' => 4, 'match_mode' => 'prefix', 'payout_multiplier' => 'REQUIRED_INPUT'],
+                'suffix_4d' => ['selection_digits' => 4, 'match_mode' => 'suffix', 'payout_multiplier' => 'REQUIRED_INPUT'],
+                'prefix_3d' => ['selection_digits' => 3, 'match_mode' => 'prefix', 'payout_multiplier' => 'REQUIRED_INPUT'],
+                'suffix_3d' => ['selection_digits' => 3, 'match_mode' => 'suffix', 'payout_multiplier' => 'REQUIRED_INPUT'],
+                'prefix_2d' => ['selection_digits' => 2, 'match_mode' => 'prefix', 'payout_multiplier' => 'REQUIRED_INPUT'],
+                'suffix_2d' => ['selection_digits' => 2, 'match_mode' => 'suffix', 'payout_multiplier' => 'REQUIRED_INPUT'],
+            ],
+            'min_stake' => 'REQUIRED_INPUT',
+            'max_stake' => 'REQUIRED_INPUT',
+            'max_liability_per_draw' => 'REQUIRED_INPUT',
+            'max_liability_per_number' => 'REQUIRED_INPUT',
+            'rules_status' => 'unverified',
+            'settlement_market_key' => 'REQUIRED_INPUT',
+            'publication_bridge' => [
+                'first_prize' => 'REQUIRED_INPUT',
+                'bottom_two' => 'REQUIRED_INPUT',
+            ],
+            'result_source' => [
+                'driver' => 'official',
+                'base_url' => 'REQUIRED_INPUT',
+                'latest_path' => 'REQUIRED_INPUT',
+                'by_draw_no_path' => 'REQUIRED_INPUT',
+                'draw_no_field' => 'REQUIRED_INPUT',
+                'digits_field' => 'REQUIRED_INPUT',
+                'drawn_at_field' => 'REQUIRED_INPUT',
+                'schema_version' => 'REQUIRED_INPUT',
+            ],
+        ],
     ],
 ];

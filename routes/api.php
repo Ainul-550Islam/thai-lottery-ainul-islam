@@ -640,7 +640,7 @@ Route::prefix('v1')
         // The purchase route. The only mutating endpoint in this phase, and the
         // only one carrying the tighter `throttle:bet` limiter.
         Route::post('/bets/purchase', [BetPurchaseController::class, 'store'])
-            ->middleware(['throttle:bet', 'adult', 'legal.current'])
+            ->middleware(['throttle:bet', 'adult', 'legal.current', \App\Http\Middleware\RejectLaneDrawOnGenericPurchase::class])
             ->name('bets.purchase');
 
         // Multi-selection slip and permutation (กลับเลข) purchasing. Both run
@@ -649,12 +649,12 @@ Route::prefix('v1')
         Route::post('/bets/quote', [BulkBetController::class, 'quote'])
             ->name('bets.quote');
         Route::post('/bets/purchase-bulk', [BulkBetController::class, 'purchase'])
-            ->middleware(['throttle:bet', 'adult', 'legal.current'])
+            ->middleware(['throttle:bet', 'adult', 'legal.current', \App\Http\Middleware\RejectLaneDrawOnGenericPurchase::class])
             ->name('bets.purchase-bulk');
         Route::post('/bets/permutations/preview', [BulkBetController::class, 'previewPermutation'])
             ->name('bets.permutations.preview');
         Route::post('/bets/permutations/purchase', [BulkBetController::class, 'purchasePermutation'])
-            ->middleware(['throttle:bet', 'adult', 'legal.current'])
+            ->middleware(['throttle:bet', 'adult', 'legal.current', \App\Http\Middleware\RejectLaneDrawOnGenericPurchase::class])
             ->name('bets.permutations.purchase');
 
         // POS terminal sale: an agent issues lottery tickets for walk-in
@@ -708,6 +708,18 @@ Route::prefix('v1')
             ->where('code', '[a-z0-9_]{1,64}')
             ->middleware(['throttle:bet', 'adult', 'legal.current'])
             ->name('games.bets.store');
+
+        // A slip: several lines of one game in one request. Each line is its own audited placement (the same one
+        // POST /games/{code}/bets makes) and is reported line by line, so a slip with refused lines is a normal
+        // response, not an error. The floor is the single placement's: throttle, adult, current legal consent.
+        Route::post('/games/{code}/bets/bulk/quote', [\App\Http\Controllers\Api\V1\GameSlipController::class, 'quote'])
+            ->where('code', '[a-z0-9_]{1,64}')
+            ->middleware(['throttle:bet'])
+            ->name('games.bets.bulk.quote');
+        Route::post('/games/{code}/bets/bulk', [\App\Http\Controllers\Api\V1\GameSlipController::class, 'store'])
+            ->where('code', '[a-z0-9_]{1,64}')
+            ->middleware(['throttle:bet', 'adult', 'legal.current'])
+            ->name('games.bets.bulk.store');
 
         Route::get('/games/{code}/results/latest', [\App\Http\Controllers\Api\V1\GameResultController::class, 'latest'])
             ->where('code', '[a-z0-9_]{1,64}')
